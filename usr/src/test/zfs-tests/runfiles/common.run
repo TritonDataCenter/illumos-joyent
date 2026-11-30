@@ -125,7 +125,7 @@ tags = ['functional', 'clean_mirror']
 
 [tests/functional/cli_root/zdb]
 tests = ['zdb_001_neg', 'zdb_002_pos', 'zdb_003_pos', 'zdb_004_pos',
-    'zdb_005_pos']
+    'zdb_005_pos', 'zdb_read_child_error', 'zdb_read_missing_top']
 tags = ['functional', 'cli_root', 'zdb']
 pre =
 post =
@@ -396,7 +396,8 @@ tests = ['zpool_import_001_pos', 'zpool_import_002_pos',
     'import_cachefile_shared_device',
     'import_paths_changed',
     'import_devices_missing',
-    'zpool_import_encrypted', 'zpool_import_encrypted_load']
+    'zpool_import_encrypted', 'zpool_import_encrypted_load',
+    'zpool_import_errata3']
 tags = ['functional', 'cli_root', 'zpool_import']
 
 [tests/functional/cli_root/zpool_labelclear]
@@ -560,14 +561,15 @@ tests = ['exec_001_pos', 'exec_002_neg']
 tags = ['functional', 'exec']
 
 [tests/functional/features/async_destroy]
-tests = ['async_destroy_001_pos']
+tests = ['async_destroy_001_pos', 'async_destroy_disabled_zil']
 tags = ['functional', 'async_destroy']
 
 [tests/functional/fault]
 tests = ['zpool_status_-s', 'auto_spare_sorted_001_pos',
     'objset_open_prop_error', 'zil_get_data_error', 'write_error_throttle',
     'deadlist_read_error', 'suspend_resume_reexecute', 'flush_error',
-    'write_indirect_read_error']
+    'write_indirect_read_error', 'zfs_create_prop_error',
+    'mount_root_read_error']
 tags = ['functional', 'fault']
 
 [tests/functional/grow_pool]
@@ -633,7 +635,8 @@ tests = ['migration_001_pos', 'migration_002_pos', 'migration_003_pos',
 tags = ['functional', 'migration']
 
 [tests/functional/mmap]
-tests = ['mmap_read_001_pos', 'mmap_write_001_pos']
+tests = ['mmap_read_001_pos', 'mmap_snapshot_sync', 'mmap_write_001_pos',
+    'mmap_inactive_unmount']
 tags = ['functional', 'mmap']
 
 [tests/functional/mmp]
@@ -783,7 +786,8 @@ tests = ['rsend_001_pos', 'rsend_002_pos', 'rsend_003_pos', 'rsend_004_pos',
     'send-c_recv_dedup', 'send_encrypted_files', 'send_encrypted_freeobjects',
     'send_encrypted_hierarchy', 'send_encrypted_props',
     'send_encrypted_truncated_files', 'send_realloc_files',
-    'send_realloc_encrypted_files', 'send_holds',
+    'send_realloc_encrypted_files', 'send_holds', 'send_freeobjects',
+    'send_realloc_dnode_size', 'send_spill_block',
     'send_mixed_raw', 'send_raw_large_blocks', 'send-wDR_encrypted_zvol']
 tags = ['functional', 'rsend']
 
@@ -829,7 +833,7 @@ tags = ['functional', 'threadsappend']
 
 [tests/functional/trim]
 tests = ['autotrim_integrity', 'autotrim_config', 'autotrim_trim_integrity',
-    'trim_integrity', 'trim_config']
+    'trim_integrity', 'trim_config', 'trim_ioctl_sync']
 tags = ['functional', 'trim']
 
 [tests/functional/truncate]

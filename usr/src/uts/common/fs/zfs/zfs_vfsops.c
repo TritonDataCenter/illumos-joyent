@@ -92,6 +92,7 @@ static int zfs_statvfs(vfs_t *vfsp, struct statvfs64 *statp);
 static int zfs_vget(vfs_t *vfsp, vnode_t **vpp, fid_t *fidp);
 static void zfs_freevfs(vfs_t *vfsp);
 static int zfs_syncfs(vfs_t *vfsp, uint64_t flags, cred_t *cr);
+static int zfsvfs_teardown(zfsvfs_t *zfsvfs, boolean_t unmounting);
 
 static const fs_operation_def_t zfs_vfsops_template[] = {
 	VFSNAME_MOUNT,		{ .vfs_mount = zfs_mount },
@@ -138,6 +139,8 @@ static mntopts_t zfs_mntopts = {
 int
 zfs_sync(vfs_t *vfsp, short flag, cred_t *cr)
 {
+	int error = 0;
+
 	/*
 	 * Data integrity is job one.  We don't want a compromised kernel
 	 * writing to the storage pool, so we never sync during panic.
@@ -174,7 +177,7 @@ zfs_sync(vfs_t *vfsp, short flag, cred_t *cr)
 		}
 
 		if (zfsvfs->z_log != NULL)
-			zil_commit(zfsvfs->z_log, 0);
+			error = zil_commit(zfsvfs->z_log, 0);
 
 		ZFS_EXIT(zfsvfs);
 	} else {
@@ -186,7 +189,7 @@ zfs_sync(vfs_t *vfsp, short flag, cred_t *cr)
 		spa_sync_allpools();
 	}
 
-	return (0);
+	return (error);
 }
 
 /*
@@ -1250,6 +1253,14 @@ zfsvfs_create_impl(zfsvfs_t **zfvp, zfsvfs_t *zfsvfs, objset_t *os)
 	return (0);
 }
 
+static void
+zfsvfs_set_user(zfsvfs_t *zfsvfs)
+{
+	mutex_enter(&zfsvfs->z_os->os_user_ptr_lock);
+	dmu_objset_set_user(zfsvfs->z_os, zfsvfs);
+	mutex_exit(&zfsvfs->z_os->os_user_ptr_lock);
+}
+
 static int
 zfsvfs_setup(zfsvfs_t *zfsvfs, boolean_t mounting)
 {
@@ -1324,11 +1335,11 @@ zfsvfs_setup(zfsvfs_t *zfsvfs, boolean_t mounting)
 	}
 
 	/*
-	 * Set the objset user_ptr to track its zfsvfs.
+	 * Set the objset user_ptr to track its zfsvfs.  A mount does this
+	 * once it can no longer fail.
 	 */
-	mutex_enter(&zfsvfs->z_os->os_user_ptr_lock);
-	dmu_objset_set_user(zfsvfs->z_os, zfsvfs);
-	mutex_exit(&zfsvfs->z_os->os_user_ptr_lock);
+	if (!mounting)
+		zfsvfs_set_user(zfsvfs);
 
 	return (0);
 }
@@ -1392,10 +1403,17 @@ zfs_domount(vfs_t *vfsp, char *osname)
 	uint64_t recordsize, fsid_guid;
 	int error = 0;
 	zfsvfs_t *zfsvfs;
-	boolean_t readonly = vfsp->vfs_flag & VFS_RDONLY ? B_TRUE : B_FALSE;
+	boolean_t readonly;
 
 	ASSERT(vfsp);
 	ASSERT(osname);
+
+	/*
+	 * domount() sets VFS_RDONLY only after VFS_MOUNT() returns, so also
+	 * check the mount option.  The root mount has VFS_RDONLY preset.
+	 */
+	readonly = (vfsp->vfs_flag & VFS_RDONLY) ||
+	    vfs_optionisset(vfsp, MNTOPT_RO, NULL);
 
 	error = zfsvfs_create(osname, readonly, &zfsvfs);
 	if (error)
@@ -1460,20 +1478,31 @@ zfs_domount(vfs_t *vfsp, char *osname)
 		xattr_changed_cb(zfsvfs, pval);
 		zfsvfs->z_issnap = B_TRUE;
 		zfsvfs->z_os->os_sync = ZFS_SYNC_DISABLED;
-
-		mutex_enter(&zfsvfs->z_os->os_user_ptr_lock);
-		dmu_objset_set_user(zfsvfs->z_os, zfsvfs);
-		mutex_exit(&zfsvfs->z_os->os_user_ptr_lock);
 	} else {
-		error = zfsvfs_setup(zfsvfs, B_TRUE);
+		if ((error = zfsvfs_setup(zfsvfs, B_TRUE)) != 0)
+			goto out;
 	}
 
 	/* cache the root vnode for this mount */
 	znode_t *rootzp;
-	if (error = zfs_zget(zfsvfs, zfsvfs->z_root, &rootzp)) {
+	if ((error = zfs_zget(zfsvfs, zfsvfs->z_root, &rootzp)) != 0) {
+		/*
+		 * Tear the file system down as an unmount would: it may have
+		 * property callbacks registered, an open log, an unlinked
+		 * drain in progress, and name cache entries from log replay.
+		 */
+		(void) dnlc_purge_vfsp(vfsp, 0);
+		VERIFY0(zfsvfs_teardown(zfsvfs, B_TRUE));
 		goto out;
 	}
 	zfsvfs->z_rootdir = ZTOV(rootzp);
+
+	/*
+	 * Only now that the mount can't fail, let getzfsvfs() find this
+	 * zfsvfs_t.  Its callers hold the vfs, but a failed mount frees the
+	 * zfsvfs_t, and domount() frees the vfs whatever its hold count.
+	 */
+	zfsvfs_set_user(zfsvfs);
 
 	if (!zfsvfs->z_issnap)
 		zfsctl_create(zfsvfs);
@@ -2170,6 +2199,7 @@ static int
 zfsvfs_teardown(zfsvfs_t *zfsvfs, boolean_t unmounting)
 {
 	znode_t	*zp;
+	zilog_t	*zilog;
 
 	zfs_unlinked_drain_stop_wait(zfsvfs);
 
@@ -2186,12 +2216,19 @@ zfsvfs_teardown(zfsvfs_t *zfsvfs, boolean_t unmounting)
 	}
 
 	/*
-	 * Close the zil. NB: Can't close the zil while zfs_inactive
-	 * threads are blocked as zil_close can call zfs_inactive.
+	 * Close the zil.  zfs_inactive() writes out and logs dirty pages
+	 * holding only z_teardown_inactive_lock, so clear z_log under that
+	 * lock first: a page write either logs before the zil is closed, or
+	 * isn't logged and is synced below.  Don't hold the lock across
+	 * zil_close(): vnodes that it releases go inactive in the pool's
+	 * single vnrele taskq thread (zfs_get_done()), which would wait there.
 	 */
-	if (zfsvfs->z_log) {
-		zil_close(zfsvfs->z_log);
+	zilog = zfsvfs->z_log;
+	if (zilog != NULL) {
+		rw_enter(&zfsvfs->z_teardown_inactive_lock, RW_WRITER);
 		zfsvfs->z_log = NULL;
+		rw_exit(&zfsvfs->z_teardown_inactive_lock);
+		zil_close(zilog);
 	}
 
 	rw_enter(&zfsvfs->z_teardown_inactive_lock, RW_WRITER);
@@ -2241,8 +2278,12 @@ zfsvfs_teardown(zfsvfs_t *zfsvfs, boolean_t unmounting)
 		rw_exit(&zfsvfs->z_teardown_inactive_lock);
 		rrm_exit(&zfsvfs->z_teardown_lock, FTAG);
 
-		/* Drop the cached root vp now that it is safe */
-		VN_RELE(vp);
+		/*
+		 * Drop the cached root vp now that it is safe.  A mount that
+		 * couldn't read its root directory has none.
+		 */
+		if (vp != NULL)
+			VN_RELE(vp);
 	}
 
 	/*

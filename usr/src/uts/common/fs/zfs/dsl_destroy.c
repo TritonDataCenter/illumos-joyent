@@ -24,6 +24,7 @@
  * Copyright (c) 2013 Steven Hartland. All rights reserved.
  * Copyright (c) 2013 by Joyent, Inc. All rights reserved.
  * Copyright (c) 2014 Integros [integros.com]
+ * Copyright 2026 Oxide Computer Company
  */
 
 #include <sys/zfs_context.h>
@@ -641,24 +642,20 @@ kill_blkptr(spa_t *spa, zilog_t *zilog, const blkptr_t *bp,
     const zbookmark_phys_t *zb, const dnode_phys_t *dnp, void *arg)
 {
 	struct killarg *ka = arg;
-	dmu_tx_t *tx = ka->tx;
 
-	if (bp == NULL || BP_IS_HOLE(bp) || BP_IS_EMBEDDED(bp))
+	EQUIV(zb->zb_level == ZB_ZIL_LEVEL, zilog != NULL);
+
+	/*
+	 * zil_destroy_sync() frees the intent log.  The traverse would miss
+	 * all of an unclaimed log.
+	 */
+	if (bp == NULL || zb->zb_level == ZB_ZIL_LEVEL || BP_IS_HOLE(bp) ||
+	    BP_IS_EMBEDDED(bp))
 		return (0);
 
-	if (zb->zb_level == ZB_ZIL_LEVEL) {
-		ASSERT(zilog != NULL);
-		/*
-		 * It's a block in the intent log.  It has no
-		 * accounting, so just free it.
-		 */
-		dsl_free(ka->tx->tx_pool, ka->tx->tx_txg, bp);
-	} else {
-		ASSERT(zilog == NULL);
-		ASSERT3U(bp->blk_birth, >,
-		    dsl_dataset_phys(ka->ds)->ds_prev_snap_txg);
-		(void) dsl_dataset_block_kill(ka->ds, bp, tx, B_FALSE);
-	}
+	ASSERT3U(bp->blk_birth, >,
+	    dsl_dataset_phys(ka->ds)->ds_prev_snap_txg);
+	(void) dsl_dataset_block_kill(ka->ds, bp, ka->tx, B_FALSE);
 
 	return (0);
 }
@@ -671,9 +668,6 @@ old_synchronous_dataset_destroy(dsl_dataset_t *ds, dmu_tx_t *tx)
 	/*
 	 * Free everything that we point to (that's born after
 	 * the previous snapshot, if we are a clone)
-	 *
-	 * NB: this should be very quick, because we already
-	 * freed all the objects in open context.
 	 */
 	ka.ds = ds;
 	ka.tx = tx;
@@ -878,6 +872,7 @@ dsl_destroy_head_sync_impl(dsl_dataset_t *ds, dmu_tx_t *tx)
 
 	objset_t *os;
 	VERIFY0(dmu_objset_from_ds(ds, &os));
+	zil_destroy_sync(dmu_objset_zil(os), tx);
 
 	if (!spa_feature_is_enabled(dp->dp_spa, SPA_FEATURE_ASYNC_DESTROY)) {
 		old_synchronous_dataset_destroy(ds, tx);
@@ -887,8 +882,6 @@ dsl_destroy_head_sync_impl(dsl_dataset_t *ds, dmu_tx_t *tx)
 		 * clean up and update space accounting information.
 		 */
 		uint64_t used, comp, uncomp;
-
-		zil_destroy_sync(dmu_objset_zil(os), tx);
 
 		if (!spa_feature_is_active(dp->dp_spa,
 		    SPA_FEATURE_ASYNC_DESTROY)) {
@@ -987,72 +980,14 @@ dsl_destroy_head_sync(void *arg, dmu_tx_t *tx)
 	dsl_dataset_rele(ds, FTAG);
 }
 
-static void
-dsl_destroy_head_begin_sync(void *arg, dmu_tx_t *tx)
-{
-	dsl_destroy_head_arg_t *ddha = arg;
-	dsl_pool_t *dp = dmu_tx_pool(tx);
-	dsl_dataset_t *ds;
-
-	VERIFY0(dsl_dataset_hold(dp, ddha->ddha_name, FTAG, &ds));
-
-	/* Mark it as inconsistent on-disk, in case we crash */
-	dmu_buf_will_dirty(ds->ds_dbuf, tx);
-	dsl_dataset_phys(ds)->ds_flags |= DS_FLAG_INCONSISTENT;
-
-	spa_history_log_internal_ds(ds, "destroy begin", tx, "");
-	dsl_dataset_rele(ds, FTAG);
-}
-
 int
 dsl_destroy_head(const char *name)
 {
-	dsl_destroy_head_arg_t ddha;
-	int error;
-	spa_t *spa;
-	boolean_t isenabled;
+	dsl_destroy_head_arg_t ddha = { .ddha_name = name };
 
 #ifdef _KERNEL
 	zfs_destroy_unmount_origin(name);
 #endif
-
-	error = spa_open(name, &spa, FTAG);
-	if (error != 0)
-		return (error);
-	isenabled = spa_feature_is_enabled(spa, SPA_FEATURE_ASYNC_DESTROY);
-	spa_close(spa, FTAG);
-
-	ddha.ddha_name = name;
-
-	if (!isenabled) {
-		objset_t *os;
-
-		error = dsl_sync_task(name, dsl_destroy_head_check,
-		    dsl_destroy_head_begin_sync, &ddha,
-		    0, ZFS_SPACE_CHECK_DESTROY);
-		if (error != 0)
-			return (error);
-
-		/*
-		 * Head deletion is processed in one txg on old pools;
-		 * remove the objects from open context so that the txg sync
-		 * is not too long.
-		 */
-		error = dmu_objset_own(name, DMU_OST_ANY, B_FALSE, B_FALSE,
-		    FTAG, &os);
-		if (error == 0) {
-			uint64_t prev_snap_txg =
-			    dsl_dataset_phys(dmu_objset_ds(os))->
-			    ds_prev_snap_txg;
-			for (uint64_t obj = 0; error == 0;
-			    error = dmu_object_next(os, &obj, FALSE,
-			    prev_snap_txg))
-				(void) dmu_free_long_object(os, obj);
-			/* sync out all frees */
-			txg_wait_synced(dmu_objset_pool(os), 0);
-			dmu_objset_disown(os, B_FALSE, FTAG);
-		}
-	}
 
 	return (dsl_sync_task(name, dsl_destroy_head_check,
 	    dsl_destroy_head_sync, &ddha, 0, ZFS_SPACE_CHECK_DESTROY));
