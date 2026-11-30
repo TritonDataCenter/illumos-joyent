@@ -14404,6 +14404,7 @@ s usr/share/man/man3c/ucred_getruid.3c=ucred.3c
 s usr/share/man/man3c/ucred_getsgid.3c=ucred.3c
 s usr/share/man/man3c/ucred_getsuid.3c=ucred.3c
 s usr/share/man/man3c/ucred_getzoneid.3c=ucred.3c
+s usr/share/man/man3c/ucred_iskernel.3c=ucred.3c
 s usr/share/man/man3c/ucred_size.3c=ucred.3c
 s usr/share/man/man3c/ulckpwdf.3c=lckpwdf.3c
 s usr/share/man/man3c/ulltostr.3c=strtol.3c
