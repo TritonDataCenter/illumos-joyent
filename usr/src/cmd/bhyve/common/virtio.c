@@ -116,6 +116,20 @@ vi_queue_linkup(struct virtio_softc *vs, struct vqueue_info *queues)
 }
 
 /*
+ * Declare the maximum size of a virtqueue. This is the size which the
+ * device presents to the driver. A modern driver may subsequently reduce
+ * the size in use, and a device reset restores the maximum.
+ */
+void
+vi_vq_set_qsize(struct vqueue_info *vq, uint16_t qsize)
+{
+	assert(qsize != 0 && ISP2(qsize) && qsize <= VQ_QSIZE_MAX);
+
+	vq->vq_qsize_max = qsize;
+	vq->vq_qsize = qsize;
+}
+
+/*
  * Link a virtio_softc to its constants, the device softc, and
  * the PCI emulation.
  */
@@ -137,6 +151,8 @@ vi_softc_linkup(struct virtio_softc *vs, struct virtio_consts *vc,
  * all the queues become invalid (though we don't wipe out the
  * internal pointers, we just clear the VQ_ALLOC flag).
  *
+ * Each queue returns to the maximum size declared by the device model.
+ *
  * It resets negotiated features to "none".
  *
  * If MSI-X is enabled, this also resets all the vectors to NO_VECTOR.
@@ -153,6 +169,7 @@ vi_reset_dev(struct virtio_softc *vs)
 	nvq = vs->vs_vc->vc_nvq;
 	for (vq = vs->vs_queues, i = 0; i < nvq; vq++, i++) {
 		vq->vq_flags = 0;
+		vq->vq_qsize = vq->vq_qsize_max;
 		vq->vq_last_avail = 0;
 		vq->vq_next_used = 0;
 		vq->vq_save_used = 0;
@@ -711,9 +728,9 @@ vi_legacy_vq_init(struct virtio_softc *vs, uint32_t pfn)
  * Helper inline for vq_getchain(): record the i'th "real"
  * descriptor.
  */
-static inline void
-_vq_record(struct virtio_softc *vs, int i, struct vring_desc *vd,
-    struct iovec *iov, int n_iov, struct vi_req *reqp)
+static inline bool
+_vq_record(const char *name, struct virtio_softc *vs, int i,
+    struct vring_desc *vd, struct iovec *iov, int n_iov, struct vi_req *reqp)
 {
 	struct vmctx *ctx;
 	uint32_t len;
@@ -722,15 +739,21 @@ _vq_record(struct virtio_softc *vs, int i, struct vring_desc *vd,
 	ctx = vs->vs_pi->pi_vmctx;
 
 	if (i >= n_iov)
-		return;
+		return (true);
 	len = atomic_load_32(&vd->len);
 	addr = atomic_load_64(&vd->addr);
 	iov[i].iov_len = len;
 	iov[i].iov_base = paddr_guest2host(ctx, addr, len);
+	if (iov[i].iov_base == NULL) {
+		vi_error(vs, "%s: descriptor %d cannot convert guest paddr "
+		    "0x%lx, length %u to host paddr.", name, i, addr, len);
+		return (false);
+	}
 	if ((vd->flags & VRING_DESC_F_WRITE) == 0)
 		reqp->readable++;
 	else
 		reqp->writable++;
+	return (true);
 }
 #define	VQ_MAX_DESCRIPTORS	512	/* see below */
 
@@ -830,7 +853,8 @@ vq_getchain(struct vqueue_info *vq, struct iovec *iov, int niov,
 		}
 		vdir = &vq->vq_desc[next];
 		if ((vdir->flags & VRING_DESC_F_INDIRECT) == 0) {
-			_vq_record(vs, i, vdir, iov, niov, &req);
+			if (!_vq_record(name, vs, i, vdir, iov, niov, &req))
+				return (-1);
 			i++;
 		} else if ((vs->vs_negotiated_caps &
 		    VIRTIO_RING_F_INDIRECT_DESC) == 0) {
@@ -848,8 +872,13 @@ vq_getchain(struct vqueue_info *vq, struct iovec *iov, int niov,
 				    name, (u_int)vdir->len);
 				return (-1);
 			}
-			vindir = paddr_guest2host(ctx,
-			    vdir->addr, vdir->len);
+			vindir = paddr_guest2host(ctx, vdir->addr, vdir->len);
+			if (vindir == NULL) {
+				vi_error(vs, "%s: vdir descriptor cannot "
+				    "convert guest paddr 0x%lx, length %u to "
+				    "host paddr.", name, vdir->addr, vdir->len);
+				return (-1);
+			}
 			/*
 			 * Indirects start at the 0th, then follow
 			 * their own embedded "next"s until those run
@@ -867,7 +896,10 @@ vq_getchain(struct vqueue_info *vq, struct iovec *iov, int niov,
 					    name);
 					return (-1);
 				}
-				_vq_record(vs, i, vp, iov, niov, &req);
+				if (!_vq_record(name, vs, i, vp, iov, niov,
+				    &req)) {
+					return (-1);
+				}
 				if (++i > VQ_MAX_DESCRIPTORS)
 					goto loopy;
 				if ((vp->flags & VRING_DESC_F_NEXT) == 0)
@@ -1215,6 +1247,21 @@ done:
 }
 
 /*
+ * Validate an MSI-X vector written by the guest for the configuration or a
+ * queue event. Anything beyond the end of the MSI-X table cannot be mapped
+ * so we return VIRTIO_MSI_NO_VECTOR. The return value is what the guest will
+ * then read back which lets it know about the failure. This also covers a
+ * device without MSI-X, where the table is empty.
+ */
+static uint16_t
+vi_msix_vector(const struct virtio_softc *vs, uint16_t vector)
+{
+	if (vector >= vs->vs_pi->pi_msix.table_count)
+		return (VIRTIO_MSI_NO_VECTOR);
+	return (vector);
+}
+
+/*
  * Handle legacy pci config space writes.
  *
  * If it's part of the legacy virtio config structure, do that.
@@ -1345,13 +1392,13 @@ bad:
 		}
 		break;
 	case VIRTIO_MSI_CONFIG_VECTOR:
-		vs->vs_msix_cfg_idx = value;
+		vs->vs_msix_cfg_idx = vi_msix_vector(vs, value);
 		break;
 	case VIRTIO_MSI_QUEUE_VECTOR:
 		if (vs->vs_curq >= vc->vc_nvq)
 			goto bad_qindex;
 		vq = &vs->vs_queues[vs->vs_curq];
-		vq->vq_msix_idx = value;
+		vq->vq_msix_idx = vi_msix_vector(vs, value);
 		if (vc->vc_set_msix != NULL)
 			vc->vc_set_msix(DEV_SOFTC(vs), vs->vs_curq);
 		break;
@@ -1613,7 +1660,7 @@ vi_pci_common_cfg_write(struct virtio_softc *vs, uint64_t offset, int size,
 		vs->vs_negotiated_caps &= hvfeat;
 		break;
 	case VIRTIO_PCI_COMMON_MSIX:
-		vs->vs_msix_cfg_idx = value;
+		vs->vs_msix_cfg_idx = vi_msix_vector(vs, value);
 		break;
 	case VIRTIO_PCI_COMMON_STATUS:
 		if (value == 0) {
@@ -1645,19 +1692,26 @@ vi_pci_common_cfg_write(struct virtio_softc *vs, uint64_t offset, int size,
 		break;
 	case VIRTIO_PCI_COMMON_Q_SIZE:
 		/*
-		 * If the guest has passed us a queue size that is not a power
-		 * of two, something is very wrong.
+		 * The driver may reduce the queue size from the maximum which
+		 * the device presented, but the result must still be a
+		 * non-zero power of two. Anything else means that something
+		 * is very wrong, and the device models rely on the size being
+		 * bounded.
 		 */
-		if (!ISP2(value)) {
+		if (value == 0 || !ISP2(value)) {
 			vi_error(vs, "Bad queue size 0x%" PRIx64
 			    " for qid 0x%x, not power of 2",
 			    value, vq->vq_num);
+		} else if (value > vq->vq_qsize_max) {
+			vi_error(vs, "Bad queue size 0x%" PRIx64
+			    " for qid 0x%x, maximum is 0x%x",
+			    value, vq->vq_num, vq->vq_qsize_max);
 		} else {
 			vq->vq_qsize = value;
 		}
 		break;
 	case VIRTIO_PCI_COMMON_Q_MSIX:
-		vq->vq_msix_idx = value;
+		vq->vq_msix_idx = vi_msix_vector(vs, value);
 		if (vc->vc_set_msix != NULL)
 			vc->vc_set_msix(DEV_SOFTC(vs), vs->vs_curq);
 		break;

@@ -313,11 +313,11 @@ pci_viona_qalloc(struct pci_viona_softc *sc, int pairs)
 	vc->vc_nvq = nqueues;
 
 	for (uint_t i = 0; i < vc->vc_nvq; i++) {
-		sc->vsc_queues[i].vq_qsize =
-		    IS_RXQ(i) ? sc->vsc_vq_rxsize : sc->vsc_vq_txsize;
+		vi_vq_set_qsize(&sc->vsc_queues[i],
+		    IS_RXQ(i) ? sc->vsc_vq_rxsize : sc->vsc_vq_txsize);
 		sc->vsc_queues[i].vq_notify = NULL;
 	}
-	VIONA_CTLQ(sc)->vq_qsize = VIONA_CTLQ_SIZE;
+	vi_vq_set_qsize(VIONA_CTLQ(sc), VIONA_CTLQ_SIZE);
 	VIONA_CTLQ(sc)->vq_notify = pci_viona_ctlqnotify;
 
 	vi_queue_linkup(&sc->vsc_vs, sc->vsc_queues);
@@ -789,6 +789,10 @@ pci_viona_control(struct vqueue_info *vq)
 	 * checked that there is only one writable, it's at the end, and the
 	 * right size; it's the acknowledgement byte.
 	 */
+	if (iob.ib_remain == 0) {
+		EPRINTLN("viona: control chain too short, len=0x%zx", len);
+		goto drop;
+	}
 	ackp = (uint8_t *)iov[req.readable].iov_base;
 	iob.ib_remain--;
 
