@@ -21,6 +21,7 @@
 /*
  * Copyright 2009 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 
@@ -43,6 +44,7 @@
 #define	FBT_RET			0xc3
 #define	FBT_RET_IMM16		0xc2
 #define	FBT_LEAVE		0xc9
+#define	FBT_JMP_REL32		0xe9
 
 #define	FBT_PATCHVAL		0xcc
 
@@ -134,6 +136,17 @@ fbt_invop(uintptr_t addr, uintptr_t *stack, uintptr_t rval)
 	}
 
 	return (0);
+}
+
+/*
+ * Something else, such as hotpatch, may have rewritten the instruction since
+ * the probe was created, so only replace the byte we expect to find.
+ */
+static void
+fbt_patch(fbt_probe_t *fbt, uint8_t from, uint8_t to)
+{
+	if (*fbt->fbtp_patchpoint == from)
+		*fbt->fbtp_patchpoint = to;
 }
 
 /*ARGSUSED*/
@@ -276,6 +289,14 @@ fbt_provide_module(void *arg, struct modctl *ctl)
 		instr = (uint8_t *)sym->st_value;
 		limit = (uint8_t *)(sym->st_value + sym->st_size);
 
+		/*
+		 * A function that starts with a jmp, such as one redirected by
+		 * hotpatch, has nothing to instrument, and the bytes after the
+		 * jmp needn't be instruction boundaries.
+		 */
+		if (*instr == FBT_JMP_REL32)
+			continue;
+
 		while (instr < limit) {
 			if (*instr == FBT_PUSHL_EBP)
 				break;
@@ -303,7 +324,11 @@ fbt_provide_module(void *arg, struct modctl *ctl)
 		fbt->fbtp_ctl = ctl;
 		fbt->fbtp_loadcnt = ctl->mod_loadcnt;
 		fbt->fbtp_rval = DTRACE_INVOP_PUSHL_EBP;
-		fbt->fbtp_savedval = *instr;
+		/*
+		 * Save the byte checked above rather than reading it again:
+		 * a hot patch may have replaced it in the meantime.
+		 */
+		fbt->fbtp_savedval = FBT_PUSHL_EBP;
 		fbt->fbtp_patchval = FBT_PATCHVAL;
 
 		fbt->fbtp_hashnext = fbt_probetab[FBT_ADDR2NDX(instr)];
@@ -388,7 +413,7 @@ again:
 		fbt->fbtp_roffset =
 		    (uintptr_t)(instr - (uint8_t *)sym->st_value);
 
-		fbt->fbtp_savedval = *instr;
+		fbt->fbtp_savedval = FBT_RET;
 		fbt->fbtp_patchval = FBT_PATCHVAL;
 		fbt->fbtp_hashnext = fbt_probetab[FBT_ADDR2NDX(instr)];
 		fbt->fbtp_symndx = i;
@@ -479,7 +504,7 @@ fbt_enable(void *arg, dtrace_id_t id, void *parg)
 	}
 
 	for (; fbt != NULL; fbt = fbt->fbtp_next)
-		*fbt->fbtp_patchpoint = fbt->fbtp_patchval;
+		fbt_patch(fbt, fbt->fbtp_savedval, fbt->fbtp_patchval);
 
 	return (0);
 }
@@ -498,7 +523,7 @@ fbt_disable(void *arg, dtrace_id_t id, void *parg)
 		return;
 
 	for (; fbt != NULL; fbt = fbt->fbtp_next)
-		*fbt->fbtp_patchpoint = fbt->fbtp_savedval;
+		fbt_patch(fbt, fbt->fbtp_patchval, fbt->fbtp_savedval);
 }
 
 /*ARGSUSED*/
@@ -514,7 +539,7 @@ fbt_suspend(void *arg, dtrace_id_t id, void *parg)
 		return;
 
 	for (; fbt != NULL; fbt = fbt->fbtp_next)
-		*fbt->fbtp_patchpoint = fbt->fbtp_savedval;
+		fbt_patch(fbt, fbt->fbtp_patchval, fbt->fbtp_savedval);
 }
 
 /*ARGSUSED*/
@@ -530,7 +555,7 @@ fbt_resume(void *arg, dtrace_id_t id, void *parg)
 		return;
 
 	for (; fbt != NULL; fbt = fbt->fbtp_next)
-		*fbt->fbtp_patchpoint = fbt->fbtp_patchval;
+		fbt_patch(fbt, fbt->fbtp_savedval, fbt->fbtp_patchval);
 }
 
 /*ARGSUSED*/
