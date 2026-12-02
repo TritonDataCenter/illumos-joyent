@@ -196,6 +196,7 @@ i386_MANFILES=	ahci.4d		\
 		ecpp.4d		\
 		efi.4d		\
 		elxl.4d		\
+		hotpatch.4d	\
 		i40e.4d		\
 		imc.4d		\
 		imcstub.4d	\

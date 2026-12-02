@@ -1,0 +1,465 @@
+/*
+ * This file and its contents are supplied under the terms of the
+ * Common Development and Distribution License ("CDDL"), version 1.0.
+ * You may only use this file in accordance with the terms of version
+ * 1.0 of the CDDL.
+ *
+ * A full copy of the text of the CDDL should have accompanied this
+ * source.  A copy of the CDDL is also available via the Internet at
+ * http://www.illumos.org/license/CDDL.
+ */
+
+/*
+ * Copyright 2026 Edgecast Cloud LLC.
+ */
+
+/*
+ * List, show, enable, disable, settle and tag kernel hot patches.
+ */
+
+#include <err.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
+#include <ofmt.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/types.h>
+#include <sys/time.h>
+#include <sys/hotpatch.h>
+
+#define	HOTPATCH_LIST_FIELDS	\
+	"name,module,id,funcs,state,reports,lastreport,pause"
+
+/* Room for a time or a pause, as fmt_time() and fmt_pause() write them. */
+#define	HOTPATCH_FMTLEN		32
+
+typedef enum hotpatch_field {
+	HOTPATCH_FIELD_NAME,
+	HOTPATCH_FIELD_MODULE,
+	HOTPATCH_FIELD_ID,
+	HOTPATCH_FIELD_FUNCS,
+	HOTPATCH_FIELD_STATE,
+	HOTPATCH_FIELD_REPORTS,
+	HOTPATCH_FIELD_LASTREPORT,
+	HOTPATCH_FIELD_PAUSE
+} hotpatch_field_t;
+
+static const char *
+state_name(const hotpatch_info_t *hpi)
+{
+	switch (hpi->hpi_state) {
+	case HOTPATCH_STATE_DISABLED:
+		return ("disabled");
+	case HOTPATCH_STATE_ENABLED:
+		return ((hpi->hpi_flags & HOTPATCH_INFO_SETTLED) != 0 ?
+		    "enabled" : "redirected");
+	case HOTPATCH_STATE_DRAINING:
+		return ("draining");
+	default:
+		return ("?");
+	}
+}
+
+static void __NORETURN
+usage(FILE *fp, int status)
+{
+	(void) fprintf(fp,
+	    "Usage:\n"
+	    "\thotpatchadm list [-H] [-o field[,...] [-p]]\n"
+	    "\thotpatchadm show <patch>\n"
+	    "\thotpatchadm enable <patch>\n"
+	    "\thotpatchadm disable [-f] <patch>\n"
+	    "\thotpatchadm settle <patch>\n"
+	    "\thotpatchadm tag <patch> <text>\n");
+	exit(status);
+}
+
+static int
+hotpatch_open(int oflag)
+{
+	int fd;
+
+	if ((fd = open(HOTPATCH_DEV, oflag)) < 0)
+		err(EXIT_FAILURE, "failed to open %s", HOTPATCH_DEV);
+	return (fd);
+}
+
+static void
+set_name(char *buf, const char *name)
+{
+	if (strlcpy(buf, name, HOTPATCH_NAMELEN) >= HOTPATCH_NAMELEN)
+		errx(EXIT_FAILURE, "patch name too long: %s", name);
+}
+
+/* The list can grow between calls, so ask again until it fits. */
+static hotpatch_info_t *
+fetch_list(int fd, uint32_t *countp)
+{
+	hotpatch_list_t hpl;
+	hotpatch_info_t *info = NULL;
+	uint32_t want = 0;
+
+	bzero(&hpl, sizeof (hpl));
+	for (;;) {
+		if (ioctl(fd, HOTPATCH_IOC_LIST, &hpl) != 0)
+			err(EXIT_FAILURE, "failed to list hot patches");
+		if (hpl.hpl_count <= want)
+			break;
+
+		want = hpl.hpl_count;
+		free(info);
+		if ((info = calloc(want, sizeof (hotpatch_info_t))) == NULL)
+			err(EXIT_FAILURE, "failed to allocate memory");
+		hpl.hpl_info = (uint64_t)(uintptr_t)info;
+	}
+
+	*countp = hpl.hpl_count;
+	return (info);
+}
+
+static void
+fmt_time(int64_t t, char *buf, size_t len)
+{
+	time_t tt = (time_t)t;
+	struct tm tm;
+
+	if (t == 0 || gmtime_r(&tt, &tm) == NULL ||
+	    strftime(buf, len, "%Y-%m-%dT%H:%M:%SZ", &tm) == 0) {
+		(void) strlcpy(buf, "-", len);
+	}
+}
+
+static void
+fmt_pause(uint64_t ns, char *buf, size_t len)
+{
+	const uint64_t ns_per_ms = NANOSEC / MILLISEC;
+	const uint64_t ns_per_us = NANOSEC / MICROSEC;
+
+	if (ns == 0) {
+		(void) strlcpy(buf, "-", len);
+	} else {
+		(void) snprintf(buf, len, "%" PRIu64 ".%03" PRIu64 "ms",
+		    ns / ns_per_ms, ns % ns_per_ms / ns_per_us);
+	}
+}
+
+static boolean_t
+list_cb(ofmt_arg_t *ofarg, char *buf, uint_t len)
+{
+	const hotpatch_info_t *hpi = ofarg->ofmt_cbarg;
+
+	switch (ofarg->ofmt_id) {
+	case HOTPATCH_FIELD_NAME:
+		(void) strlcpy(buf, hpi->hpi_name, len);
+		break;
+	case HOTPATCH_FIELD_MODULE:
+		(void) strlcpy(buf, hpi->hpi_module, len);
+		break;
+	case HOTPATCH_FIELD_ID:
+		(void) snprintf(buf, len, "%d", hpi->hpi_modid);
+		break;
+	case HOTPATCH_FIELD_FUNCS:
+		(void) snprintf(buf, len, "%u", hpi->hpi_nfuncs);
+		break;
+	case HOTPATCH_FIELD_STATE:
+		(void) strlcpy(buf, state_name(hpi), len);
+		break;
+	case HOTPATCH_FIELD_REPORTS:
+		(void) snprintf(buf, len, "%" PRIu64, hpi->hpi_reports);
+		break;
+	case HOTPATCH_FIELD_LASTREPORT:
+		fmt_time(hpi->hpi_last_report, buf, len);
+		break;
+	case HOTPATCH_FIELD_PAUSE:
+		fmt_pause(hpi->hpi_pause_last, buf, len);
+		break;
+	default:
+		return (B_FALSE);
+	}
+	return (B_TRUE);
+}
+
+static const ofmt_field_t list_fields[] = {
+	{ "NAME", 25, HOTPATCH_FIELD_NAME, list_cb },
+	{ "MODULE", 19, HOTPATCH_FIELD_MODULE, list_cb },
+	{ "ID", 6, HOTPATCH_FIELD_ID, list_cb },
+	{ "FUNCS", 6, HOTPATCH_FIELD_FUNCS, list_cb },
+	{ "STATE", 11, HOTPATCH_FIELD_STATE, list_cb },
+	{ "REPORTS", 8, HOTPATCH_FIELD_REPORTS, list_cb },
+	{ "LASTREPORT", 21, HOTPATCH_FIELD_LASTREPORT, list_cb },
+	{ "PAUSE", 12, HOTPATCH_FIELD_PAUSE, list_cb },
+	{ NULL, 0, 0, NULL }
+};
+
+static void
+ofmt_errx(const char *fmt, ...)
+{
+	va_list ap;
+
+	va_start(ap, fmt);
+	verrx(EXIT_FAILURE, fmt, ap);
+}
+
+static int
+do_list(int argc, char *argv[])
+{
+	const char *fields = NULL;
+	boolean_t parsable = B_FALSE;
+	uint_t oflags = 0;
+	ofmt_handle_t ofmt;
+	ofmt_status_t oferr;
+	hotpatch_info_t *info;
+	uint32_t count;
+	int c, fd;
+
+	while ((c = getopt(argc, argv, "Ho:p")) != -1) {
+		switch (c) {
+		case 'H':
+			oflags |= OFMT_NOHEADER;
+			break;
+		case 'o':
+			fields = optarg;
+			break;
+		case 'p':
+			parsable = B_TRUE;
+			oflags |= OFMT_PARSABLE;
+			break;
+		default:
+			usage(stderr, EXIT_FAILURE);
+		}
+	}
+	if (optind != argc)
+		usage(stderr, EXIT_FAILURE);
+	/* Parsable output has no default fields; ofmt_check() says so. */
+	if (fields == NULL && !parsable)
+		fields = HOTPATCH_LIST_FIELDS;
+
+	oferr = ofmt_open(fields, list_fields, oflags, 0, &ofmt);
+	ofmt_check(oferr, parsable, ofmt, ofmt_errx, warnx);
+
+	fd = hotpatch_open(O_RDONLY);
+	info = fetch_list(fd, &count);
+	(void) close(fd);
+
+	for (uint32_t i = 0; i < count; i++)
+		ofmt_print(ofmt, &info[i]);
+
+	ofmt_close(ofmt);
+	free(info);
+	return (EXIT_SUCCESS);
+}
+
+static boolean_t
+find_patch(int fd, const char *name, hotpatch_info_t *hpi)
+{
+	hotpatch_info_t *info;
+	uint32_t count;
+	boolean_t found = B_FALSE;
+
+	info = fetch_list(fd, &count);
+	for (uint32_t i = 0; i < count && !found; i++) {
+		if (strcmp(info[i].hpi_name, name) == 0) {
+			*hpi = info[i];
+			found = B_TRUE;
+		}
+	}
+	free(info);
+	return (found);
+}
+
+static int
+do_show(int argc, char *argv[])
+{
+	hotpatch_funcs_t hfl;
+	hotpatch_finfo_t *fi = NULL;
+	hotpatch_info_t hpi;
+	char when[HOTPATCH_FMTLEN], pause[HOTPATCH_FMTLEN];
+	char max[HOTPATCH_FMTLEN];
+	uint32_t want = 0;
+	int fd;
+
+	if (argc != 2)
+		usage(stderr, EXIT_FAILURE);
+	fd = hotpatch_open(O_RDONLY);
+	if (!find_patch(fd, argv[1], &hpi))
+		errx(EXIT_FAILURE, "no such patch: %s", argv[1]);
+
+	bzero(&hfl, sizeof (hfl));
+	set_name(hfl.hfl_patch, argv[1]);
+	for (;;) {
+		if (ioctl(fd, HOTPATCH_IOC_FUNCS, &hfl) != 0) {
+			err(EXIT_FAILURE, "failed to list %s's functions",
+			    argv[1]);
+		}
+		if (hfl.hfl_count <= want)
+			break;
+
+		want = hfl.hfl_count;
+		free(fi);
+		if ((fi = calloc(want, sizeof (hotpatch_finfo_t))) == NULL)
+			err(EXIT_FAILURE, "failed to allocate memory");
+		hfl.hfl_info = (uint64_t)(uintptr_t)fi;
+	}
+	(void) close(fd);
+
+	fmt_time(hpi.hpi_last_report, when, sizeof (when));
+	fmt_pause(hpi.hpi_pause_last, pause, sizeof (pause));
+	fmt_pause(hpi.hpi_pause_max, max, sizeof (max));
+	(void) printf("%s (module %s, id %d)\n", hpi.hpi_name,
+	    hpi.hpi_module, hpi.hpi_modid);
+	(void) printf("  state:        %s%s\n", state_name(&hpi),
+	    (hpi.hpi_flags & HOTPATCH_INFO_NO_REVERT) != 0 ?
+	    ", can't be disabled" : "");
+	(void) printf("  platform:     %s\n",
+	    hpi.hpi_platform[0] != '\0' ? hpi.hpi_platform : "-");
+	(void) printf("  verified:     %s\n",
+	    (hpi.hpi_flags & HOTPATCH_INFO_VERIFIED) != 0 ?
+	    "targets matched their records" : "no records");
+	(void) printf("  qualified:    %s\n",
+	    hpi.hpi_qual[0] != '\0' ? hpi.hpi_qual : "-");
+	(void) printf("  installed as: %s\n", hpi.hpi_tag[0] != '\0' ?
+	    hpi.hpi_tag : "-");
+	(void) printf("  reports:      %" PRIu64 ", last %s\n",
+	    hpi.hpi_reports, when);
+	(void) printf("  pauses:       last %s, longest %s\n", pause, max);
+	for (uint32_t i = 0; i < hfl.hfl_count; i++) {
+		(void) printf("  %s`%s", fi[i].hfi_module, fi[i].hfi_name);
+		if (fi[i].hfi_sympos != 0)
+			(void) printf(":%u", fi[i].hfi_sympos);
+		(void) printf(" (%" PRIu64 " bytes) %s\n", fi[i].hfi_size,
+		    (fi[i].hfi_flags & HOTPATCH_FI_ENTRY) != 0 ?
+		    "entry" : "idle");
+		if (fi[i].hfi_why[0] != '\0')
+			(void) printf("    %s\n", fi[i].hfi_why);
+	}
+	free(fi);
+	return (EXIT_SUCCESS);
+}
+
+static int
+do_tag(int argc, char *argv[])
+{
+	hotpatch_tag_t htg;
+	int fd;
+
+	if (argc != 3)
+		usage(stderr, EXIT_FAILURE);
+	bzero(&htg, sizeof (htg));
+	set_name(htg.htg_name, argv[1]);
+	if (strlcpy(htg.htg_tag, argv[2], sizeof (htg.htg_tag)) >=
+	    sizeof (htg.htg_tag)) {
+		errx(EXIT_FAILURE, "tag too long: %s", argv[2]);
+	}
+	fd = hotpatch_open(O_RDWR);
+	if (ioctl(fd, HOTPATCH_IOC_TAG, &htg) != 0)
+		err(EXIT_FAILURE, "failed to tag %s", argv[1]);
+	(void) close(fd);
+	return (EXIT_SUCCESS);
+}
+
+/*
+ * Say why an enable, disable or settle failed. The caller passes errno, which
+ * the calls made here to find out more would otherwise replace.
+ */
+static void __NORETURN
+set_failed(int fd, int cmd, const char *verb, const char *name, int error)
+{
+	hotpatch_info_t hpi;
+	char when[HOTPATCH_FMTLEN] = "?";
+
+	switch (error) {
+	case ECANCELED:
+		if (find_patch(fd, name, &hpi))
+			fmt_time(hpi.hpi_last_report, when, sizeof (when));
+		errx(EXIT_FAILURE, "%s last reported an attempt to reach the "
+		    "bug it fixes at %s; disabling it now may re-expose a live "
+		    "attack (use -f to disable anyway)", name, when);
+	case EBUSY:
+		if (cmd == HOTPATCH_IOC_SETTLE) {
+			errx(EXIT_FAILURE, "%s isn't settled: a thread is "
+			    "still running the code it replaced", name);
+		}
+		if (cmd == HOTPATCH_IOC_DISABLE &&
+		    find_patch(fd, name, &hpi) &&
+		    hpi.hpi_state == HOTPATCH_STATE_DRAINING) {
+			errx(EXIT_FAILURE, "%s is disabled but still draining: "
+			    "threads are running its code", name);
+		}
+		errx(EXIT_FAILURE, "failed to %s %s: a thread is in the "
+		    "affected code, or another patch replaces the same "
+		    "function", verb, name);
+	case EAGAIN:
+		errx(EXIT_FAILURE, "failed to %s %s: another patch is being "
+		    "changed, or a CPU was in a high-level interrupt handler; "
+		    "try again", verb, name);
+	case E2BIG:
+		errx(EXIT_FAILURE, "failed to %s %s: the time allowed for "
+		    "checking thread stacks ran out", verb, name);
+	default:
+		errc(EXIT_FAILURE, error, "failed to %s %s", verb, name);
+	}
+}
+
+static int
+do_set(int argc, char *argv[], int cmd, const char *verb)
+{
+	hotpatch_name_t hpn;
+	const char *name;
+	int c, fd;
+
+	bzero(&hpn, sizeof (hpn));
+	while ((c = getopt(argc, argv, "f")) != -1) {
+		switch (c) {
+		case 'f':
+			if (cmd != HOTPATCH_IOC_DISABLE)
+				usage(stderr, EXIT_FAILURE);
+			hpn.hpn_flags |= HOTPATCH_SET_FORCE;
+			break;
+		default:
+			usage(stderr, EXIT_FAILURE);
+		}
+	}
+	if (optind != argc - 1)
+		usage(stderr, EXIT_FAILURE);
+	name = argv[optind];
+	set_name(hpn.hpn_name, name);
+
+	fd = hotpatch_open(O_RDWR);
+	if (ioctl(fd, cmd, &hpn) != 0)
+		set_failed(fd, cmd, verb, name, errno);
+	(void) close(fd);
+	return (EXIT_SUCCESS);
+}
+
+int
+main(int argc, char *argv[])
+{
+	if (argc < 2)
+		usage(stderr, EXIT_FAILURE);
+
+	argc--;
+	argv++;
+	if (strcmp(argv[0], "list") == 0)
+		return (do_list(argc, argv));
+	if (strcmp(argv[0], "show") == 0)
+		return (do_show(argc, argv));
+	if (strcmp(argv[0], "tag") == 0)
+		return (do_tag(argc, argv));
+	if (strcmp(argv[0], "enable") == 0)
+		return (do_set(argc, argv, HOTPATCH_IOC_ENABLE, "enable"));
+	if (strcmp(argv[0], "disable") == 0)
+		return (do_set(argc, argv, HOTPATCH_IOC_DISABLE, "disable"));
+	if (strcmp(argv[0], "settle") == 0)
+		return (do_set(argc, argv, HOTPATCH_IOC_SETTLE, "settle"));
+	if (strcmp(argv[0], "help") == 0 || strcmp(argv[0], "-h") == 0)
+		usage(stdout, EXIT_SUCCESS);
+
+	warnx("unknown subcommand: %s", argv[0]);
+	usage(stderr, EXIT_FAILURE);
+}

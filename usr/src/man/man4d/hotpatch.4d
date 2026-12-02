@@ -1,0 +1,90 @@
+.\"
+.\" This file and its contents are supplied under the terms of the
+.\" Common Development and Distribution License ("CDDL"), version 1.0.
+.\" You may only use this file in accordance with the terms of version
+.\" 1.0 of the CDDL.
+.\"
+.\" A full copy of the text of the CDDL should have accompanied this
+.\" source.  A copy of the CDDL is also available via the Internet at
+.\" http://www.illumos.org/license/CDDL.
+.\"
+.\" Copyright 2026 Edgecast Cloud LLC.
+.\"
+.Dd December 2, 2026
+.Dt HOTPATCH 4D
+.Os
+.Sh NAME
+.Nm hotpatch
+.Nd kernel hot patching driver
+.Sh SYNOPSIS
+.Pa /dev/hotpatch
+.Pp
+.In sys/hotpatch.h
+.Sh DESCRIPTION
+The
+.Nm
+driver replaces functions in the running kernel with new versions carried by
+hot patch modules.
+A hot patch module is a kernel module that registers its replacement
+functions with the driver when it is loaded.
+The driver writes a jump to the replacement over the first bytes of each
+function it replaces, and writes the original bytes back when the patch is
+disabled.
+Whole functions are replaced: a patch cannot change the layout of a data
+structure, or code that the compiler inlined into other functions.
+.Pp
+A patch is switched with every other CPU stopped, and only when no thread is
+running, or will return into, the code involved.
+The driver finds that out by reading the stack of every thread, so the system
+pauses for a short time; see
+.Xr hotpatchadm 8
+for how long.
+.Pp
+A patch is refused unless it was built for the running platform image,
+carries a record of each function it replaces that matches the code in
+memory, and names a qualification profile that matches the NMI handlers and
+machine-check modules of the machine.
+Functions in
+.Sy unix
+cannot be recorded, so they cannot be replaced.
+The driver also refuses to replace code that it runs itself while switching a
+patch, and the code of DTrace, the kernel debugger and the interrupt and trap
+entry points.
+.Pp
+The device can be opened only in the global zone, by a process with the
+.Sy sys_config
+privilege.
+.Ss DTrace
+A function cannot be redirected while an
+.Sy fbt
+probe at its first instruction is enabled.
+An
+.Sy fbt
+probe that is enabled while its function is redirected does not fire, and
+stays silent once the patch is disabled until the probe is enabled again.
+Functions that were redirected when
+.Sy fbt
+first examined their module have no
+.Sy fbt
+probes.
+.Sh FILES
+.Bl -tag -width Pa
+.It Pa /dev/hotpatch
+Control device.
+.It Pa /platform/i86pc/kernel/drv/amd64/hotpatch
+Device driver (x86)
+.It Pa /platform/i86pc/kernel/drv/hotpatch.conf
+Driver configuration file
+.El
+.Sh ARCHITECTURE
+.Sy x86
+.Sh INTERFACE STABILITY
+The ioctl interface is
+.Sy Private .
+The interface for hot patch modules is
+.Sy Uncommitted .
+.Sh SEE ALSO
+.Xr dtrace 8 ,
+.Xr hotpatchadm 8 ,
+.Xr modload 8 ,
+.Xr modunload 8

@@ -262,6 +262,10 @@ PCI_PRD_OBJS += pci_prd_i86pc.o
 
 I86PC_KTEST_OBJS =	i86pc_ktest.o
 
+HOTPATCH_OBJS +=	hotpatch.o hotpatch_dev.o hotpatch_qual.o \
+			hotpatch_report.o hotpatch_resolve.o \
+			hotpatch_verify.o hotpatch_x86.o
+
 #
 #	Build up defines and paths.
 #

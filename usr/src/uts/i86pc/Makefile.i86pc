@@ -245,6 +245,7 @@ DRV_KMODS	+= efi
 DRV_KMODS	+= fipe
 DRV_KMODS	+= vmm
 DRV_KMODS	+= i86pc_ktest
+DRV_KMODS	+= hotpatch
 
 DRV_KMODS	+= cpudrv
 

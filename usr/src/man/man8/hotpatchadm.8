@@ -1,0 +1,203 @@
+.\"
+.\" This file and its contents are supplied under the terms of the
+.\" Common Development and Distribution License ("CDDL"), version 1.0.
+.\" You may only use this file in accordance with the terms of version
+.\" 1.0 of the CDDL.
+.\"
+.\" A full copy of the text of the CDDL should have accompanied this
+.\" source.  A copy of the CDDL is also available via the Internet at
+.\" http://www.illumos.org/license/CDDL.
+.\"
+.\" Copyright 2026 Edgecast Cloud LLC.
+.\"
+.Dd December 2, 2026
+.Dt HOTPATCHADM 8
+.Os
+.Sh NAME
+.Nm hotpatchadm
+.Nd kernel hot patch administration
+.Sh SYNOPSIS
+.Nm
+.Cm list
+.Op Fl H
+.Op Fl o Ar field Ns Oo , Ns Ar field Oc Ns ... Op Fl p
+.Nm
+.Cm enable
+.Ar patch
+.Nm
+.Cm disable
+.Op Fl f
+.Ar patch
+.Nm
+.Cm show
+.Ar patch
+.Nm
+.Cm settle
+.Ar patch
+.Nm
+.Cm tag
+.Ar patch
+.Ar text
+.Sh DESCRIPTION
+A kernel hot patch is a kernel module that replaces functions in the running
+kernel.
+Loading the module with
+.Xr modload 8
+applies the patch: each function it replaces is redirected to the new code
+in the patch module.
+The
+.Nm
+utility lists loaded hot patches and turns them off and on.
+.Pp
+A patch is refused when it loads unless it was built for the running kernel,
+carries a record of each function it replaces that matches the code running
+now, and was qualified for this kind of machine.
+.Pp
+A patch is only applied when no thread is running, or will return into, code
+that it replaces.
+If a thread stays in that code, for example because it is sleeping there, the
+operation fails and can be retried later.
+Only one patch can replace a given function, and a second one is refused.
+.Pp
+A patch can allow old and new code to run at the same time for some of its
+functions, which is needed to replace a function that sleeping threads are
+always inside, such as a system call handler.
+For those functions it only waits for the first few bytes to be idle, and
+each one states why the two versions can run together; see
+.Cm show .
+Until no thread is left in their old code the patch is shown as
+.Sy redirected
+rather than
+.Sy enabled ;
+.Cm settle
+checks again.
+When such a patch is disabled the original functions are restored at once,
+but threads may still be running the patch's code, so it is shown as
+.Sy draining
+until they have left.
+Disabling it again checks whether it has drained.
+.Pp
+A patch that refuses input which the code it replaced would have accepted,
+usually an attempt to exploit the bug it fixes, counts it and logs a
+.Sy kern.warning
+message naming the process and zone responsible.
+Messages are limited to one per patch every ten seconds, and the count is
+shown by
+.Cm list .
+.Pp
+A patch module cannot be unloaded while its patch is enabled or draining.
+To remove a patch, disable it and then unload the module with
+.Xr modunload 8 .
+.Sh SUBCOMMANDS
+.Bl -tag -width Ds
+.It Xo
+.Cm list
+.Op Fl H
+.Op Fl o Ar field Ns Oo , Ns Ar field Oc Ns ... Op Fl p
+.Xc
+List the hot patches that are loaded.
+.Bl -tag -width Ds
+.It Fl H
+Omit the header line.
+.It Fl o Ar field Ns Oo , Ns Ar field Oc Ns ...
+Show only the given fields, in the order given.
+.It Fl p
+Print fields separated by colons, for other programs to read.
+A colon or backslash inside a field is escaped with a backslash.
+.Fl o
+is required.
+.El
+.Pp
+The fields are:
+.Bl -tag -width "lastreport"
+.It Sy name
+The name of the patch.
+.It Sy module
+The module that provides it.
+.It Sy id
+The module's ID, as
+.Xr modunload 8
+takes it.
+.It Sy funcs
+How many functions it replaces.
+.It Sy state
+.Sy enabled ,
+.Sy redirected ,
+.Sy draining
+or
+.Sy disabled .
+.It Sy reports
+How many times it refused input that the code it replaced would have
+accepted.
+.It Sy lastreport
+When it last did so, in UTC.
+.It Sy pause
+How long the CPUs were paused the last time it was changed.
+.El
+.It Cm show Ar patch
+Show everything known about
+.Ar patch :
+its state, the platform it was built for, whether the code it replaces
+matched the records it carries, the review that qualified it, what the host's
+patch client installed it as, its reports, how long the CPUs were paused the
+last time it was changed and at most, and each function it replaces, with
+whether that function waits for idle code or only for its first bytes, and
+why.
+.It Cm enable Ar patch
+Redirect the functions replaced by
+.Ar patch
+to the new code again.
+.It Xo
+.Cm disable
+.Op Fl f
+.Ar patch
+.Xc
+Restore the original functions replaced by
+.Ar patch .
+If the patch reported an attempt to reach the bug it fixes within the last
+hour, the original code may be under attack, and
+.Cm disable
+refuses unless
+.Fl f
+is given.
+A patch built so that it cannot be reverted cannot be disabled at all; it is
+removed by rebooting.
+.It Cm settle Ar patch
+Check whether any thread is still running code that
+.Ar patch
+replaced, and if none is, show it as
+.Sy enabled .
+.It Cm tag Ar patch Ar text
+Record
+.Ar text ,
+such as the digest of the bundle the patch was installed from, against
+.Ar patch .
+It is shown by
+.Cm show
+as given, not checked.
+.El
+.Sh EXIT STATUS
+.Ex -std
+.Sh EXAMPLES
+.Bl -tag -width Ds
+.It Sy Example 1 No Removing a hot patch
+.Bd -literal
+# hotpatchadm list -o name,id,state,pause
+NAME                     ID    STATE      PAUSE
+fix-1234                 312   enabled    1.842ms
+# hotpatchadm disable fix-1234
+# modunload -i 312
+.Ed
+.El
+.Sh INTERFACE STABILITY
+The command line interface and the output of
+.Cm list Fl p
+are
+.Sy Uncommitted .
+All other output is
+.Sy Not-An-Interface .
+.Sh SEE ALSO
+.Xr hotpatch 4D ,
+.Xr modinfo 8 ,
+.Xr modload 8 ,
+.Xr modunload 8

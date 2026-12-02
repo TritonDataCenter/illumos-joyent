@@ -279,6 +279,7 @@ CHKHDRS=			\
 	hook.h			\
 	hook_event.h		\
 	hook_impl.h		\
+	hotpatch.h		\
 	hwconf.h		\
 	ia.h			\
 	iapriocntl.h		\
