@@ -265,6 +265,10 @@ I86PC_KTEST_OBJS =	i86pc_ktest.o
 HOTPATCH_OBJS +=	hotpatch.o hotpatch_dev.o hotpatch_qual.o \
 			hotpatch_report.o hotpatch_resolve.o \
 			hotpatch_verify.o hotpatch_x86.o
+HOTPATCH_KTEST_OBJS +=	hotpatch_ktest.o hotpatch_ktest_desc.o \
+			hotpatch_ktest_modes.o hotpatch_ktest_switch.o
+HOTPATCH_KTEST_TGT_OBJS += hotpatch_ktest_tgt.o
+HOTPATCH_SAMPLE_OBJS +=	hotpatch_sample.o
 
 #
 #	Build up defines and paths.

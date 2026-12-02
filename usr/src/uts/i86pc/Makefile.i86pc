@@ -303,6 +303,7 @@ MISC_KMODS	+= gfx_private pcie pci_prd
 MISC_KMODS	+= acpidev
 MISC_KMODS	+= drmach_acpi
 MISC_KMODS	+= hvm_bootstrap
+MISC_KMODS	+= hotpatch_ktest hotpatch_ktest_tgt hotpatch_sample
 
 #
 #	'Dacf' modules (/kernel/dacf)

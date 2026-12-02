@@ -61,6 +61,9 @@ install: install_platforms setup genassym unix .WAIT \
 genassym unix $(KMODS):	FRC
 	@cd $@; pwd; $(MAKE) $(NO_STATE) $(TARGET)
 
+# hotpatch_ktest makes verification records from the built target module.
+hotpatch_ktest:	hotpatch_ktest_tgt
+
 setup: FRC
 	@cd cpu/scripts; pwd; $(MAKE) $(TARGET)
 
