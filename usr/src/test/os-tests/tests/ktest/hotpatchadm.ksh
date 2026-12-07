@@ -76,7 +76,9 @@ expect_state()
 #
 # The sample has no verification records, so it is refused while records are
 # required. The rest of the test runs with them not required, and the policy
-# is put back however it ends.
+# is put back however it ends. It starts only while records are required, so
+# that a second hotpatch test run at the same time can't restore the wrong
+# value.
 #
 POLICY='hotpatch`hotpatch_require_records'
 
@@ -87,10 +89,10 @@ policy()
 
 restore_policy()
 {
-	[[ -n $saved ]] || return 0
-	print "$POLICY/W 0t$saved" | mdb -kw >/dev/null
-	[[ $(policy) == "$saved" ]] || fail "records policy not restored"
-	saved=
+	[[ -n $changed ]] || return 0
+	print "$POLICY/W 1" | mdb -kw >/dev/null
+	[[ $(policy) == 1 ]] || fail "records policy not restored"
+	changed=
 }
 
 cleanup()
@@ -112,15 +114,14 @@ fi
 trap cleanup EXIT
 
 ok $ADM list
-saved=$(policy)
-[[ -n $saved ]] || fatal "can't read the records policy"
-if (( saved == 1 )); then
-	err=$(modload -p misc/ktest/$PATCH 2>&1) &&
-	    fail "loaded a patch without records"
-	[[ $err == *"not supported"* ]] ||
-	    fail "patch without records refused for another reason: $err"
-	[[ -z $(modid) ]] || fatal "patch without records loaded"
-fi
+[[ $(policy) == 1 ]] ||
+    fatal "records aren't required; is another hotpatch test running?"
+err=$(modload -p misc/ktest/$PATCH 2>&1) &&
+    fail "loaded a patch without records"
+[[ $err == *"not supported"* ]] ||
+    fail "patch without records refused for another reason: $err"
+[[ -z $(modid) ]] || fatal "patch without records loaded"
+changed=1
 print "$POLICY/W 0" | mdb -kw >/dev/null
 
 modload -p misc/ktest/$PATCH || fatal "modload $PATCH failed"

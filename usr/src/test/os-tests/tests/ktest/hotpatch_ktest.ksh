@@ -17,7 +17,8 @@
 #
 # Run the hotpatch ktest suite. The fixtures carry no verification records,
 # so the suite runs with records not required, and the policy is put back
-# however it ends.
+# however it ends. It starts only while records are required, so that a
+# second hotpatch test run at the same time can't restore the wrong value.
 #
 
 unalias -a
@@ -32,16 +33,18 @@ policy()
 
 restore()
 {
-	print "$POLICY/W 0t$saved" | mdb -kw >/dev/null
-	[[ $(policy) == "$saved" ]] || {
-		print -u2 "records policy not restored to $saved"
+	print "$POLICY/W 1" | mdb -kw >/dev/null
+	[[ $(policy) == 1 ]] || {
+		print -u2 "records policy not restored"
 		exit 1
 	}
 }
 
 ktest load hotpatch
-saved=$(policy)
-[[ -n $saved ]]
+[[ $(policy) == 1 ]] || {
+	print -u2 "records aren't required; is another hotpatch test running?"
+	exit 1
+}
 trap restore EXIT
 print "$POLICY/W 0" | mdb -kw >/dev/null
 ktest run -n hotpatch::
