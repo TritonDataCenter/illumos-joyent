@@ -134,9 +134,10 @@ kthread_t *hotpatch_op_owner;
 hotpatch_t *hotpatch_op_hp;
 
 /*
- * An fbt that writes probe bytes without looking could put an int3 into a
- * patch's jmp. No patch is enabled until the running fbt is known to check
- * the byte first. hotpatch_fbt_lock serializes finding that out.
+ * An fbt that rewrites a probe byte without checking its current value could
+ * put an int3 into a patch's jmp, so no patch is enabled until the running
+ * fbt is known to check the byte first. hotpatch_fbt_lock serializes the
+ * check.
  * hotpatch_fbt_fixed is set once, under the lock, and stays set until the
  * driver unloads, so it is read without the lock: a stale read can only
  * refuse an enable.
@@ -298,7 +299,10 @@ hotpatch_reap(void)
 	list_destroy(&dead);
 }
 
-/* A disable that isn't forced waits a while after the patch has reported. */
+/*
+ * A disable that isn't forced is refused for hotpatch_disable_holdoff seconds
+ * after the patch reports.
+ */
 boolean_t
 hotpatch_held_off(const hotpatch_t *hp)
 {

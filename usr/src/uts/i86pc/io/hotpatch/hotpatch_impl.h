@@ -168,11 +168,11 @@ extern list_t hotpatch_list;
 extern time_t hotpatch_disable_holdoff;
 
 /*
- * Failures the ktest suite can make the attempts of one patch, named by
- * hotpatch_inject_patch, see: a CPU in a high-level interrupt handler, a CPU
- * that never arrives, text that changed, no time to scan stacks, records
- * being required, and leave to disable a NO_REVERT patch. That patch's
- * attempts aren't retried while one of the first four is set.
+ * Failures the ktest suite can inject into the attempts of the patch named
+ * by hotpatch_inject_patch: a CPU in a high-level interrupt handler, a CPU
+ * that never arrives, text that changed, no time to scan stacks, and records
+ * being required. HP_INJ_REVERT instead lets a NO_REVERT patch be disabled.
+ * That patch's attempts aren't retried while one of the first four is set.
  */
 typedef enum hotpatch_inject {
 	HP_INJ_PIL	= 1 << 0,

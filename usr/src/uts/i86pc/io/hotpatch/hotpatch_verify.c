@@ -137,8 +137,8 @@ hotpatch_expect(const hotpatch_site_t *hs, const hotpatch_record_t *rec,
 	/*
 	 * do_relocate() and do_reloc_krtld(): the field plus S + A [- P], with
 	 * the range checks they make, and for PLT32 the one they make for
-	 * PC32, so that a record can't pass by differing from the real
-	 * contribution in bits the field doesn't keep.
+	 * PC32. A record whose value differs from krtld's only in bits the
+	 * field doesn't keep is then refused.
 	 */
 	v = s + r->hpr_delta + r->hpr_addend;
 	if (pcrel)

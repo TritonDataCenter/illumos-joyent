@@ -117,9 +117,10 @@ typedef struct hotpatch_finfo {
 } hotpatch_finfo_t;
 
 /*
- * HOTPATCH_IOC_FUNCS: the functions patch hfl_patch replaces, the way
- * HOTPATCH_IOC_LIST lists patches, and in hfl_hpi the patch itself as
- * HOTPATCH_IOC_LIST would show it at the same moment.
+ * HOTPATCH_IOC_FUNCS: list the functions that patch hfl_patch replaces, with
+ * hfl_count and hfl_info used as HOTPATCH_IOC_LIST uses hpl_count and
+ * hpl_info. hfl_hpi returns the patch's own entry, read at the same time as
+ * its functions.
  */
 typedef struct hotpatch_funcs {
 	char		hfl_patch[HOTPATCH_NAMELEN];
@@ -131,7 +132,8 @@ typedef struct hotpatch_funcs {
 
 /*
  * HOTPATCH_IOC_TAG: record what the host's patch client installed as this
- * patch, such as the digest of the bundle it verified. Printable text.
+ * patch, such as the digest of the bundle it verified. The tag must be
+ * printable text.
  */
 typedef struct hotpatch_tag {
 	char		htg_name[HOTPATCH_NAMELEN];
@@ -232,11 +234,12 @@ typedef struct hotpatch_cond {
  * relocatable objects, so there are no records for functions in unix, which
  * is linked as an executable.
  *
- * A relocation entry's hpr_type is its R_AMD64_* type. Its symbol S is
- * hpr_sym in the target module's symbol table (the hpr_sympos'th of that
- * name, or the only one for 0) plus hpr_delta; with HOTPATCH_RF_EXTERN,
- * hpr_sym bound the way krtld binds an undefined symbol; or hpr_delta alone
- * when hpr_sym is empty. Other types are calls krtld rewrites.
+ * A relocation entry's hpr_type is its R_AMD64_* type. Its symbol value S is
+ * hpr_delta plus the address of hpr_sym: the hpr_sympos'th symbol of that
+ * name in the target module's symbol table (or the only one for 0), or with
+ * HOTPATCH_RF_EXTERN the address krtld binds the undefined symbol to. An
+ * empty hpr_sym adds nothing. Entries of other types are calls krtld
+ * rewrites.
  */
 #define	HOTPATCH_X_SDT		0x100	/* call to an SDT probe */
 #define	HOTPATCH_X_SMAP_ENABLE	0x101	/* call to smap_enable() */
@@ -283,9 +286,10 @@ typedef struct hotpatch_qual {
 
 /*
  * Callbacks a patch can supply, each passed hcb_arg. They run in kernel
- * thread context with no hotpatch lock held, while the patch module is held;
- * they must not enable, disable or register a patch, or load a module, which
- * from the patch module's _init can wait forever on the module being loaded.
+ * thread context with no hotpatch lock held, while the patch module is held.
+ * They must not enable, disable or register a patch, or load a module: a load
+ * from a callback run by the patch module's _init can wait forever on the
+ * module that is being loaded.
  *
  * hcb_pre_enable runs before any text changes and may fail, which fails the
  * enable; load-time fixups, such as filling a table the old code built at
@@ -308,8 +312,8 @@ typedef struct hotpatch_callbacks {
 
 /*
  * HOTPATCH_NO_REVERT: once enabled, the patch can't be disabled, even with
- * HOTPATCH_SET_FORCE; it is removed by rebooting. For a patch whose enabling
- * changes state the old code can't handle.
+ * HOTPATCH_SET_FORCE; it is removed by rebooting. It is for a patch whose
+ * enabling changes state that the old code can't handle.
  */
 #define	HOTPATCH_NO_REVERT	0x1
 
@@ -320,9 +324,10 @@ typedef struct hotpatch_callbacks {
  * hpd_quals. A patch without them is refused unless hotpatch_require_records
  * has been cleared, as test systems do.
  *
- * hotpatch_register() copies what it keeps, so the descriptor and the tables
- * and strings it points to needn't outlive the call. The replacement
- * functions and callbacks are called for as long as the patch is registered.
+ * hotpatch_register() copies the descriptor and the tables and strings it
+ * points to, so the caller may free them once the call returns. The
+ * replacement functions and callbacks must stay loaded for as long as the
+ * patch is registered.
  */
 typedef struct hotpatch_desc {
 	uint_t			hpd_version;
@@ -364,9 +369,9 @@ extern int hotpatch_disable(hotpatch_hdl_t);
  * be running it. Enabling tries to settle the patch; hotpatch_settle() tries
  * again and fails with EBUSY if old code is still running.
  *
- * Patches are switched one at a time. hotpatch_register() waits its turn;
- * hotpatch_enable(), hotpatch_disable() and hotpatch_settle() fail with
- * EAGAIN instead.
+ * Patches are switched one at a time. hotpatch_register() waits for an
+ * operation in progress to finish; hotpatch_enable(), hotpatch_disable() and
+ * hotpatch_settle() fail with EAGAIN instead.
  */
 extern int hotpatch_settle(hotpatch_hdl_t);
 extern boolean_t hotpatch_settled(hotpatch_hdl_t);
@@ -393,10 +398,11 @@ extern void hotpatch_get_stats(hotpatch_hdl_t, hotpatch_stats_t *);
 /*
  * A patch's replacement code calls hotpatch_report() with the index of one of
  * its conditions when it refuses input that the code it replaced would have
- * accepted, which usually means someone is trying the bug. Reports are
- * counted, shown by hotpatchadm(8), fire the sdt:::hotpatch-report DTrace
- * probe, and are logged with the process and zone responsible, at most once
- * per patch every ten seconds. It may be called from interrupt context.
+ * accepted, which usually means someone is trying to exploit the bug.
+ * Reports are counted, shown by hotpatchadm(8), fire the
+ * sdt:::hotpatch-report DTrace probe, and are logged with the process and
+ * zone responsible, at most once per patch every ten seconds. It may be
+ * called from interrupt context.
  */
 extern void hotpatch_report(hotpatch_hdl_t, uint_t);
 

@@ -236,7 +236,7 @@ do_list(int argc, char *argv[])
 	}
 	if (optind != argc)
 		usage(stderr, EXIT_FAILURE);
-	/* Parsable output has no default fields; ofmt_check() says so. */
+	/* -p has no default fields, so ofmt_check() reports the missing -o. */
 	if (fields == NULL && !parsable)
 		fields = HOTPATCH_LIST_FIELDS;
 
@@ -367,8 +367,8 @@ do_tag(int argc, char *argv[])
 }
 
 /*
- * Say why an enable, disable or settle failed. The caller passes errno, which
- * the calls made here to find out more would otherwise replace.
+ * Say why an enable, disable or settle failed. The caller passes errno in,
+ * since the calls made here to find out more can overwrite it.
  */
 static void __NORETURN
 set_failed(int fd, int cmd, const char *verb, const char *name, int error)

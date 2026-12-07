@@ -205,11 +205,11 @@ hpk_helper_stop(kt_did_t did)
 }
 
 /*
- * Each function's mode governs it alone: an IDLE target with a thread in it
- * holds off a patch that also has an ENTRY one; an ENTRY patch goes in while
- * old code runs and is settled once it stops; a thread in a helper a
- * replacement called holds off the drain; and one in an IDLE replacement
- * holds off disabling a mixed patch.
+ * Each function's mode applies to that function only: an IDLE target with a
+ * thread in it holds off a patch that also has an ENTRY one; an ENTRY patch
+ * goes in while old code runs and is settled once it stops; a thread in a
+ * helper a replacement called holds off the drain; and one in an IDLE
+ * replacement holds off disabling a mixed patch.
  */
 void
 hpk_modes_test(ktest_ctx_hdl_t *ctx)

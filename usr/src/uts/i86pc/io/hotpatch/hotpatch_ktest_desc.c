@@ -145,7 +145,7 @@ hpk_abi_test(ktest_ctx_hdl_t *ctx)
 	bzero(conds, sizeof (conds));
 	bzero(&d, sizeof (d));
 	KT_ASSERT3SG(hptgt_value(), ==, 2, ctx, out);
-	/* An index past the table is counted, not trusted. */
+	/* A report with an index past the table is still counted. */
 	hotpatch_report(hdl, 0);
 	hotpatch_report(hdl, 99);
 	KT_ASSERT0G(hotpatch_disable(hdl), ctx, out);
@@ -605,7 +605,7 @@ hpk_verify_test(ktest_ctx_hdl_t *ctx)
 	relocs[0].hpr_addend++;
 	addend = hpk_reg_err(&d);
 
-	/* Off by 2^32: the field's bytes match, but krtld couldn't have. */
+	/* Off by 2^32: the field's bytes match, but krtld would refuse it. */
 	bcopy(brec->hrc_relocs, relocs, rsz);
 	for (uint_t i = 0; i < brec->hrc_nrelocs; i++) {
 		if (relocs[i].hpr_type == R_AMD64_PC32) {

@@ -589,8 +589,8 @@ mod tests {
         assert_eq!(e[0], ext);
         assert_eq!((e[1].off, e[1].kind), (10, HOTPATCH_X_SDT));
         assert_eq!((e[2].off, e[2].kind), (15, HOTPATCH_X_SMAP_ENABLE));
-        // The string is anchored to func: .rodata is first in the text
-        // segment, so its start lies before func by func's offset.
+        // The string's entry names func as its symbol. .rodata is first in
+        // the text segment, so the delta is minus func's offset in it.
         let g = Generator::new(&data, "misc/test", "t").unwrap();
         let fi = g.find_func("func", 0).unwrap();
         let (_, fat) = g.sym_addr(fi).unwrap();

@@ -236,9 +236,10 @@ hotpatch_is_thunk(uintptr_t addr)
 }
 
 /*
- * What an instruction does to control flow, for the two checks below. Where
- * a jump through a register or memory goes isn't known, and nor is where one
- * with a prefix other than a branch hint or bnd goes, since it isn't decoded.
+ * What an instruction does to control flow, for the two checks below. The
+ * destination of a jump through a register or memory is unknown, and so is
+ * that of a jump with a prefix other than a branch hint or bnd, which isn't
+ * decoded.
  */
 typedef enum hotpatch_jump {
 	HPJ_NONE,
@@ -310,8 +311,8 @@ hotpatch_decode(uintptr_t p, uintptr_t end, hotpatch_jump_t *jumpp,
  * return address into the replacement on its stack, and checks that a
  * replacement is idle rely on that address. The only jump allowed out is to
  * a retpoline thunk, which is how this kernel dispatches a switch. It is
- * also how an indirect tail call would look; the patch module being built
- * without sibling calls is what rules that out.
+ * also how an indirect tail call would look; kernel modules are built with
+ * -fno-optimize-sibling-calls, which rules that out.
  */
 boolean_t
 hotpatch_arch_contained(uintptr_t start, size_t size)
@@ -338,9 +339,9 @@ hotpatch_arch_contained(uintptr_t start, size_t size)
 /*
  * Whether threads can go on running the rest of a function once its first
  * bytes hold a jmp, as HOTPATCH_F_ENTRY has them do: nothing in it may jump
- * to those bytes, other than to the first. A jump that can't be followed is
- * assumed to. Where a jump through a retpoline thunk lands isn't known here,
- * and is left to the review that qualifies the patch.
+ * to those bytes, other than to the first. A jump whose destination is
+ * unknown is assumed to land there. Where a jump through a retpoline thunk
+ * lands isn't known here, and is left to the review that qualifies the patch.
  */
 boolean_t
 hotpatch_arch_entry_ok(uintptr_t start, size_t size)

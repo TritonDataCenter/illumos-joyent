@@ -6,7 +6,7 @@
 //! the file and one entry per relocation or loader transformation inside it.
 //! The kernel recomputes what krtld wrote at each of those places from the
 //! running module's symbols and compares the result, and every other byte,
-//! with the live text before it lets the patch in.
+//! with the live text, and refuses the patch if they differ.
 
 use std::fmt::Write as _;
 use std::process::ExitCode;

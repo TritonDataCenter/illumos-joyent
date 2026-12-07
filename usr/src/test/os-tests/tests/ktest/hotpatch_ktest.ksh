@@ -16,9 +16,10 @@
 
 #
 # Run the hotpatch ktest suite. The fixtures carry no verification records,
-# so the suite runs with records not required, and the policy is put back
-# however it ends. It starts only while records are required, so that a
-# second hotpatch test run at the same time can't restore the wrong value.
+# so the suite runs with records not required, and the policy is restored
+# when the script exits, pass or fail. It starts only while records are
+# required, so that a second hotpatch test run at the same time can't restore
+# the wrong value.
 #
 
 unalias -a

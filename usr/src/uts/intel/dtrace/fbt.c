@@ -292,7 +292,7 @@ fbt_provide_module(void *arg, struct modctl *ctl)
 		/*
 		 * A function that starts with a jmp, such as one redirected by
 		 * hotpatch, has nothing to instrument, and the bytes after the
-		 * jmp needn't be instruction boundaries.
+		 * jmp aren't necessarily instruction boundaries.
 		 */
 		if (*instr == FBT_JMP_REL32)
 			continue;

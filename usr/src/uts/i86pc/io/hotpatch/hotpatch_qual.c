@@ -188,9 +188,9 @@ hotpatch_is_mcmod(const char *name)
  * cpu_lock held, which bringing a CPU online holds while it loads and binds
  * that CPU's modules, and again once CPUs are paused (paused set), since a
  * memory-controller driver can load and register without it. A paused walk
- * can't take mod_lock, but needn't: modctls are never freed and are linked
- * into the list by single stores, and a driver is marked loaded before it can
- * register its handlers.
+ * can't take mod_lock and doesn't need it: modctls are never freed and are
+ * linked into the list by single stores, and a driver is marked loaded before
+ * it can register its handlers.
  */
 static boolean_t
 hotpatch_qual_mcmods_ok(const hotpatch_qualset_t *hqs, boolean_t paused)

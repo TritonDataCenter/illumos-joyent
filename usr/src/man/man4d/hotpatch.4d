@@ -63,8 +63,8 @@ A function cannot be redirected while an
 probe at its first instruction is enabled.
 An
 .Sy fbt
-probe that is enabled while its function is redirected does not fire, and
-stays silent once the patch is disabled until the probe is enabled again.
+probe that is enabled while its function is redirected does not fire, even
+after the patch is disabled, until the probe is enabled again.
 Functions that were redirected when
 .Sy fbt
 first examined their module have no

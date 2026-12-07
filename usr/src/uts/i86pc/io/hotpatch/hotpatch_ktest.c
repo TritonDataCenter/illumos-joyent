@@ -58,8 +58,8 @@ hpk_ffs(long mask)
 }
 
 /*
- * Replacements that leave other than by returning: by a jump to another
- * function, and by one through a register.
+ * Replacements that exit by a jump rather than a return: one jumps to another
+ * function, the other through a register.
  */
 __asm__(
 	"\t.text\n"

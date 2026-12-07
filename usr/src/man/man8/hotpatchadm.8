@@ -145,8 +145,8 @@ Show everything known about
 .Ar patch :
 its state, the platform it was built for, whether the code it replaces
 matched the records it carries, the review that qualified it, what the host's
-patch client installed it as, its reports, how long the CPUs were paused the
-last time it was changed and at most, and each function it replaces, with
+patch client installed it as, its reports, the most recent and the longest
+CPU pause it caused, and each function it replaces, with
 whether that function waits for idle code or only for its first bytes, and
 why.
 .It Cm enable Ar patch
@@ -178,9 +178,8 @@ Record
 .Ar text ,
 such as the digest of the bundle the patch was installed from, against
 .Ar patch .
-It is shown by
 .Cm show
-as given, not checked.
+displays it as given; the kernel does not check it.
 .El
 .Sh EXIT STATUS
 .Ex -std

@@ -125,8 +125,8 @@ hotpatch_ioc_list(intptr_t arg, int mode)
 
 	/*
 	 * The buffer is allocated without hotpatch_lock, so the list is
-	 * counted again once the lock is held, and that is how the loop is
-	 * left.
+	 * counted again once the lock is held. The loop ends once the buffer
+	 * is large enough.
 	 */
 	for (;;) {
 		mutex_enter(&hotpatch_lock);
