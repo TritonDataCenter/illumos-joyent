@@ -7212,7 +7212,15 @@ sata_txlt_synchronize_cache(sata_pkt_txlate_t *spx)
 
 	mutex_enter(cport_mutex);
 
-	if (((rval = sata_txlt_generic_pkt_info(spx, &reason, 1)) !=
+	/*
+	 * FLUSH CACHE is executed asynchronously unless the packet asks
+	 * for polled execution (FLAG_NOINTR), and nothing here can sleep,
+	 * so it is safe to start it from interrupt context. sd(4D) starts
+	 * queued commands from its completion routine; rejecting the flush
+	 * there with TRAN_BUSY makes sd drop its throttle to 1 for
+	 * sd_reset_throttle_timeout seconds, effectively disabling NCQ.
+	 */
+	if (((rval = sata_txlt_generic_pkt_info(spx, &reason, 0)) !=
 	    TRAN_ACCEPT) || (reason == CMD_DEV_GONE)) {
 		mutex_exit(cport_mutex);
 		return (rval);
