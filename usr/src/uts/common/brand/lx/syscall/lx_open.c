@@ -212,7 +212,9 @@ lx_open_acquires_console(int atfd, char *path)
 
 	mutex_enter(&p->p_splock);
 	sp = p->p_sessp;
+	mutex_enter(&sp->s_lock);
 	can_acquire = (sp->s_sidp == p->p_pidp && sp->s_vp == NULL);
+	mutex_exit(&sp->s_lock);
 	mutex_exit(&p->p_splock);
 
 	if (!can_acquire)

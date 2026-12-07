@@ -1242,8 +1242,10 @@ ict_tiocnotty(file_t *fp, int cmd, intptr_t arg, int lxcmd)
 
 		mutex_enter(&p->p_splock);
 		sp = p->p_sessp;
+		mutex_enter(&sp->s_lock);
 		has_ctty = (sp->s_vp != NULL);
 		leader = (sp->s_sidp == p->p_pidp);
+		mutex_exit(&sp->s_lock);
 		mutex_exit(&p->p_splock);
 
 		if (!has_ctty)
