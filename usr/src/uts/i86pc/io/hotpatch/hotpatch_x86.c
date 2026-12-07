@@ -466,10 +466,24 @@ hotpatch_scan_threads(hotpatch_scan_t *sc)
 			continue;
 		}
 
-		if (t->t_state == TS_ONPROC) {
-			/* A pause thread; its saved sp is stale. */
+		if (t == t->t_cpu->cpu_thread &&
+		    t == t->t_cpu->cpu_pause_thread) {
+			/*
+			 * pause_cpus() has returned, so this pause thread is
+			 * spinning in mach_cpu_pause() at splhigh, and any
+			 * frame it has below its saved sp is from cpu_pause()
+			 * or mach_cpu_pause(), which can't be patched. Further
+			 * down is whatever earlier users of the stack's memory
+			 * left there.
+			 */
+			sp = t->t_sp;
+		} else if (t == t->t_cpu->cpu_thread) {
 			sp = base;
 		} else {
+			/*
+			 * Switched out, which includes idle threads although
+			 * they stay TS_ONPROC.
+			 */
 			if (hotpatch_in_range(t->t_pc, r, nr)) {
 				sc->hsc_hit = t->t_pc;
 				return (t);
