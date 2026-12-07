@@ -14562,8 +14562,21 @@ got_pkt:
 			/*
 			 * For TRAN_BUSY, we want to reduce the throttle value,
 			 * unless we are retrying a command.
+			 *
+			 * If other commands are still in transport, do not
+			 * reduce it either: this command is set up for retry
+			 * below, and no further commands are taken from the
+			 * waitq until it completes, so the transport drains
+			 * anyway. Such a TRAN_BUSY is usually transient, e.g.
+			 * an AHCI HBA can not issue a non-queued command (like
+			 * FLUSH CACHE) while NCQ commands are outstanding.
+			 * Reducing the throttle to un_ncmds_in_transport on
+			 * every such event ratchets it down to 1 for
+			 * sd_reset_throttle_timeout seconds, which disables
+			 * command queueing on the device.
 			 */
-			if (bp != un->un_retry_bp) {
+			if (bp != un->un_retry_bp &&
+			    un->un_ncmds_in_transport == 0) {
 				sd_reduce_throttle(un, SD_THROTTLE_TRAN_BUSY);
 			}
 
