@@ -287,13 +287,15 @@ do_show(int argc, char *argv[])
 	if (argc != 2)
 		usage(stderr, EXIT_FAILURE);
 	fd = hotpatch_open(O_RDONLY);
-	if (!find_patch(fd, argv[1], &hpi))
-		errx(EXIT_FAILURE, "no such patch: %s", argv[1]);
 
 	bzero(&hfl, sizeof (hfl));
 	set_name(hfl.hfl_patch, argv[1]);
 	for (;;) {
 		if (ioctl(fd, HOTPATCH_IOC_FUNCS, &hfl) != 0) {
+			if (errno == ENOENT) {
+				errx(EXIT_FAILURE, "no such patch: %s",
+				    argv[1]);
+			}
 			err(EXIT_FAILURE, "failed to list %s's functions",
 			    argv[1]);
 		}
@@ -307,6 +309,7 @@ do_show(int argc, char *argv[])
 		hfl.hfl_info = (uint64_t)(uintptr_t)fi;
 	}
 	(void) close(fd);
+	hpi = hfl.hfl_hpi;
 
 	fmt_time(hpi.hpi_last_report, when, sizeof (when));
 	fmt_pause(hpi.hpi_pause_last, pause, sizeof (pause));

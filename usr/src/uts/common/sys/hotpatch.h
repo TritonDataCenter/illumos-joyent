@@ -118,13 +118,15 @@ typedef struct hotpatch_finfo {
 
 /*
  * HOTPATCH_IOC_FUNCS: the functions patch hfl_patch replaces, the way
- * HOTPATCH_IOC_LIST lists patches.
+ * HOTPATCH_IOC_LIST lists patches, and in hfl_hpi the patch itself as
+ * HOTPATCH_IOC_LIST would show it at the same moment.
  */
 typedef struct hotpatch_funcs {
 	char		hfl_patch[HOTPATCH_NAMELEN];
 	uint32_t	hfl_count;
 	uint32_t	hfl_pad;
 	uint64_t	hfl_info;
+	hotpatch_info_t	hfl_hpi;
 } hotpatch_funcs_t;
 
 /*

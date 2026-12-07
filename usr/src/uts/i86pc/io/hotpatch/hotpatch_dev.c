@@ -48,7 +48,7 @@ CTASSERT(sizeof (hotpatch_info_t) == 432);
 CTASSERT(sizeof (hotpatch_list_t) == 16);
 CTASSERT(sizeof (hotpatch_name_t) == 72);
 CTASSERT(sizeof (hotpatch_finfo_t) == 1168);
-CTASSERT(sizeof (hotpatch_funcs_t) == 80);
+CTASSERT(sizeof (hotpatch_funcs_t) == 512);
 CTASSERT(sizeof (hotpatch_tag_t) == 192);
 
 /* hpi_module holds a module name. */
@@ -188,6 +188,7 @@ hotpatch_ioc_funcs(intptr_t arg, int mode)
 		err = ENOENT;
 		goto out;
 	}
+	hotpatch_fill_info(hp, &hfl.hfl_hpi);
 	total = hp->hp_nsites;
 	n = MIN(max, total);
 	for (uint32_t i = 0; i < n; i++) {
