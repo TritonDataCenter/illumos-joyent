@@ -51,11 +51,12 @@ hpk_mark_stop(kt_did_t did)
 }
 
 /*
- * The result of enabling a patch while a thread looks to be at fn + off,
- * then of enabling it again once that thread has gone.
+ * The result of enabling desc while a thread looks to be at fn + off, then
+ * of enabling it again once that thread has gone.
  */
-static void
-hpk_mark_try(const char *fn, uintptr_t off, int *during, int *after)
+void
+hpk_mark_try(const hotpatch_desc_t *desc, const char *fn, uintptr_t off,
+    int *during, int *after)
 {
 	uintptr_t addr = modgetsymvalue((char *)fn, 0);
 	uint_t retries = hotpatch_retries;
@@ -67,13 +68,13 @@ hpk_mark_try(const char *fn, uintptr_t off, int *during, int *after)
 		return;
 	did = hpk_mark_start(addr + off);
 	hotpatch_retries = 1;
-	*during = hotpatch_register(&hpk_value_desc, &hdl);
+	*during = hotpatch_register(desc, &hdl);
 	hotpatch_retries = retries;
 	hpk_mark_stop(did);
 	if (*during == 0)
 		(void) hpk_release(hdl);
 
-	*after = hpk_reg_err(&hpk_value_desc);
+	*after = hpk_reg_err(desc);
 }
 
 /*
@@ -91,9 +92,12 @@ hpk_fbt_test(ktest_ctx_hdl_t *ctx)
 	kt_did_t did;
 	int reg;
 
-	hpk_mark_try("dtrace_instr_size", 4, &dec[0], &dec[1]);
-	hpk_mark_try("dtrace_instr_size", 0, &first[0], &first[1]);
-	hpk_mark_try("fbt_provide_module", 4, &prov[0], &prov[1]);
+	hpk_mark_try(&hpk_value_desc, "dtrace_instr_size", 4, &dec[0],
+	    &dec[1]);
+	hpk_mark_try(&hpk_value_desc, "dtrace_instr_size", 0, &first[0],
+	    &first[1]);
+	hpk_mark_try(&hpk_value_desc, "fbt_provide_module", 4, &prov[0],
+	    &prov[1]);
 
 	if ((reg = hotpatch_register(&hpk_value_desc, &hdl)) == 0) {
 		did = hpk_mark_start(addr + 4);

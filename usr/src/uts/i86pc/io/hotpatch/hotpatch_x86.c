@@ -627,7 +627,8 @@ hotpatch_rendezvous(hotpatch_t *hp, hotpatch_op_t op)
  * calling thread (cr), which is never at the first byte of what it checks.
  *
  * Enabling needs the whole old body of a HOTPATCH_F_IDLE function idle, but
- * only the jmp bytes of a HOTPATCH_F_ENTRY one, and the quiesce functions.
+ * only the jmp bytes of a HOTPATCH_F_ENTRY one, and the quiesce functions
+ * from their first byte, since they aren't redirected.
  * Settling, for an enabled patch, needs the old bodies of its ENTRY
  * functions idle. Disabling a patch of IDLE functions lets its module be
  * unloaded at once, so no other thread may be anywhere in the module's text,
@@ -698,7 +699,8 @@ hotpatch_ranges(const hotpatch_t *hp, hotpatch_op_t op, hotpatch_range_t *r,
 		for (uint_t i = 0; i < hp->hp_nquiesce; i++) {
 			const hotpatch_quiesce_fn_t *hq = &hp->hp_quiesce[i];
 
-			r[nr].hr_lo = cr[ncr].hr_lo = hq->hq_start;
+			r[nr].hr_lo = hq->hq_start - 1;
+			cr[ncr].hr_lo = hq->hq_start;
 			r[nr++].hr_hi = cr[ncr++].hr_hi = hq->hq_start +
 			    hq->hq_size;
 		}

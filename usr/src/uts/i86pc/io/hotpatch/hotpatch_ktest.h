@@ -57,6 +57,8 @@ extern int hpk_jump_reg(void);
 extern int hpk_try(const char *, const char *, uint_t, int (*)(void));
 extern int hpk_reg_err(const hotpatch_desc_t *);
 extern int hpk_release(hotpatch_hdl_t);
+extern void hpk_mark_try(const hotpatch_desc_t *, const char *, uintptr_t,
+    int *, int *);
 extern void hpk_block_thread(void *);
 
 extern void hpk_redirect_test(ktest_ctx_hdl_t *);

@@ -272,7 +272,8 @@ hpk_active_test(ktest_ctx_hdl_t *ctx)
 
 /*
  * A function listed in hpd_quiesce holds off a HOTPATCH_F_ENTRY patch while
- * a thread is in it, even though the patch doesn't replace it.
+ * a thread is in it, even though the patch doesn't replace it. Its first
+ * byte counts, since a thread there will run it.
  */
 void
 hpk_quiesce_test(ktest_ctx_hdl_t *ctx)
@@ -296,7 +297,11 @@ hpk_quiesce_test(ktest_ctx_hdl_t *ctx)
 	uint_t retries = hotpatch_retries;
 	hotpatch_hdl_t hdl;
 	kt_did_t did;
-	int err;
+	int err, first[2];
+
+	hpk_mark_try(&desc, "hptgt_block", 0, &first[0], &first[1]);
+	KT_ASSERT3S(first[0], ==, EBUSY, ctx);
+	KT_ASSERT0(first[1], ctx);
 
 	did = thread_create(NULL, 0, hpk_block_thread, NULL, 0, &p0, TS_RUN,
 	    minclsyspri)->t_did;
