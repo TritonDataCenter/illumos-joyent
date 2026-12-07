@@ -10,7 +10,7 @@
 .\"
 .\" Copyright 2026 Edgecast Cloud LLC.
 .\"
-.Dd December 2, 2026
+.Dd December 6, 2026
 .Dt HOTPATCHADM 8
 .Os
 .Sh NAME
@@ -86,7 +86,13 @@ shown by
 .Cm list .
 .Pp
 A patch module cannot be unloaded while its patch is enabled or draining.
-To remove a patch, disable it and then unload the module with
+To remove a patch, disable it, repeat
+.Cm disable
+until
+.Cm list
+shows it as
+.Sy disabled ,
+and then unload the module with
 .Xr modunload 8 .
 .Sh SUBCOMMANDS
 .Bl -tag -width Ds
@@ -186,6 +192,9 @@ as given, not checked.
 NAME                     ID    STATE      PAUSE
 fix-1234                 312   enabled    1.842ms
 # hotpatchadm disable fix-1234
+# hotpatchadm list -o name,state
+NAME                     STATE
+fix-1234                 disabled
 # modunload -i 312
 .Ed
 .El

@@ -10,7 +10,7 @@
 .\"
 .\" Copyright 2026 Edgecast Cloud LLC.
 .\"
-.Dd December 2, 2026
+.Dd December 6, 2026
 .Dt HOTPATCH 4D
 .Os
 .Sh NAME
@@ -35,6 +35,9 @@ structure, or code that the compiler inlined into other functions.
 .Pp
 A patch is switched with every other CPU stopped, and only when no thread is
 running, or will return into, the code involved.
+For a function the patch marks as an entry function, only the bytes the jump
+overwrites must be idle: calls already under way finish in the old code, and
+the patch module cannot be unloaded until they have.
 The driver finds that out by reading the stack of every thread, so the system
 pauses for a short time; see
 .Xr hotpatchadm 8
