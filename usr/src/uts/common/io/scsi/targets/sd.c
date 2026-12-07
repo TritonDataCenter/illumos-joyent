@@ -962,6 +962,10 @@ static void sd_set_retry_bp(struct sd_lun *un, struct buf *bp,
 static void sd_send_request_sense_command(struct sd_lun *un, struct buf *bp,
     struct scsi_pkt *pktp);
 static void sd_start_retry_command(void *arg);
+static void sd_start_retry_on_drain(struct sd_lun *un);
+static void sd_start_retry_drain_timeout(void *arg);
+static boolean_t sd_retry_on_drain_can_start(struct sd_lun *un);
+static boolean_t sd_is_rdwr_pkt(struct scsi_pkt *pktp);
 static void sd_start_direct_priority_command(void *arg);
 static void sd_return_failed_command(struct sd_lun *un, struct buf *bp,
     int errcode);
@@ -5873,12 +5877,23 @@ sd_ddi_suspend(dev_info_t *devi)
 		mutex_enter(SD_MUTEX(un));
 	}
 
-	if (un->un_retry_timeid != NULL) {
-		timeout_id_t temp_id = un->un_retry_timeid;
-		un->un_retry_timeid = NULL;
+	while (un->un_retry_drain_timeid != NULL) {
+		timeout_id_t temp_id = un->un_retry_drain_timeid;
+		un->un_retry_drain_timeid = NULL;
 		mutex_exit(SD_MUTEX(un));
 		(void) untimeout(temp_id);
 		mutex_enter(SD_MUTEX(un));
+	}
+
+	if (un->un_retry_timeid != NULL || un->un_f_retry_on_drain) {
+		timeout_id_t temp_id = un->un_retry_timeid;
+		un->un_retry_timeid = NULL;
+		un->un_f_retry_on_drain = 0;
+		if (temp_id != NULL) {
+			mutex_exit(SD_MUTEX(un));
+			(void) untimeout(temp_id);
+			mutex_enter(SD_MUTEX(un));
+		}
 
 		if (un->un_retry_bp != NULL) {
 			un->un_retry_bp->av_forw = un->un_waitq_headp;
@@ -7991,6 +8006,14 @@ spinup_failed:
 		mutex_enter(SD_MUTEX(un));
 	}
 
+	while (un->un_retry_drain_timeid != NULL) {
+		timeout_id_t temp_id = un->un_retry_drain_timeid;
+		un->un_retry_drain_timeid = NULL;
+		mutex_exit(SD_MUTEX(un));
+		(void) untimeout(temp_id);
+		mutex_enter(SD_MUTEX(un));
+	}
+
 	/* Cancel any pending delayed cv broadcast timeouts */
 	if (un->un_dcvb_timeid != NULL) {
 		timeout_id_t temp_id = un->un_dcvb_timeid;
@@ -8120,6 +8143,7 @@ sd_unit_detach(dev_info_t *devi)
 	 * code path, even though everything's closed.
 	 */
 	if ((un->un_ncmds_in_transport != 0) || (un->un_retry_timeid != NULL) ||
+	    (un->un_f_retry_on_drain && un->un_retry_bp != NULL) ||
 	    (un->un_direct_priority_timeid != NULL) ||
 	    (un->un_state == SD_STATE_RWAIT)) {
 		mutex_exit(SD_MUTEX(un));
@@ -8179,6 +8203,19 @@ sd_unit_detach(dev_info_t *devi)
 	if (un->un_rmw_msg_timeid != NULL) {
 		timeout_id_t temp_id = un->un_rmw_msg_timeid;
 		un->un_rmw_msg_timeid = NULL;
+		mutex_exit(SD_MUTEX(un));
+		(void) untimeout(temp_id);
+		mutex_enter(SD_MUTEX(un));
+	}
+
+	/*
+	 * The drain fallback timeout is not cancelled when the command it
+	 * guards is started, so it can still be pending with no command
+	 * waiting for the drain. It can arm itself again, so loop.
+	 */
+	while (un->un_retry_drain_timeid != NULL) {
+		timeout_id_t temp_id = un->un_retry_drain_timeid;
+		un->un_retry_drain_timeid = NULL;
 		mutex_exit(SD_MUTEX(un));
 		(void) untimeout(temp_id);
 		mutex_enter(SD_MUTEX(un));
@@ -14151,6 +14188,7 @@ sd_start_cmds(struct sd_lun *un, struct buf *immed_bp)
 				saved_statp = un->un_retry_statp;
 #endif
 				un->un_retry_statp = NULL;
+				un->un_f_retry_on_drain = 0;
 
 				SD_TRACE(SD_LOG_IO | SD_LOG_ERROR, un,
 				    "sd_start_cmds: un:0x%p: GOT retry_bp:0x%p "
@@ -14574,10 +14612,69 @@ got_pkt:
 			 * every such event ratchets it down to 1 for
 			 * sd_reset_throttle_timeout seconds, which disables
 			 * command queueing on the device.
+			 *
+			 * This only applies to SATA devices, where the mixing
+			 * of queued and non-queued commands is the source of
+			 * such transient TRAN_BUSY. Other transports (e.g.
+			 * pvscsi, vioscsi or mr_sas) return TRAN_BUSY when
+			 * their queue or ring is full, which may hold fewer
+			 * than un_min_throttle commands (vioscsi busies at the
+			 * device's cmd_per_lun), and the throttle is how sd
+			 * learns that depth; so they keep reducing it.
+			 *
+			 * On SATA, do reduce it for a READ or WRITE that gets
+			 * TRAN_BUSY with at least un_min_throttle commands in
+			 * transport: that is most likely the HBA queue being
+			 * full (e.g. all 32 AHCI slots in use). Otherwise
+			 * every command beyond it would drain the device to
+			 * run alone. A SATA device whose queue holds fewer
+			 * than un_min_throttle commands (AHCI uses the drive's
+			 * queue depth, capped by sata_max_queue_depth) still
+			 * drains on every such TRAN_BUSY; set throttle-max in
+			 * sd.conf to its queue depth to avoid that, and lower
+			 * throttle-min to at most the same value, or
+			 * sd_set_properties() resets both to the defaults.
 			 */
 			if (bp != un->un_retry_bp &&
-			    un->un_ncmds_in_transport == 0) {
+			    (un->un_interconnect_type != SD_INTERCONNECT_SATA ||
+			    un->un_ncmds_in_transport == 0 ||
+			    (un->un_ncmds_in_transport >= un->un_min_throttle &&
+			    sd_is_rdwr_pkt(SD_GET_XBUF(bp)->xb_pktp)))) {
 				sd_reduce_throttle(un, SD_THROTTLE_TRAN_BUSY);
+			}
+
+			/*
+			 * If other commands are still in transport, do not
+			 * wait for a timeout: sdintr() starts this command as
+			 * soon as the last of them completes. The timeout has
+			 * a granularity of one clock tick (10 ms by default),
+			 * much longer than draining a few commands takes.
+			 *
+			 * That completion is not guaranteed to arrive: the
+			 * commands counted in un_ncmds_in_transport may
+			 * themselves be about to get TRAN_BUSY in another
+			 * thread (which drops the count without calling
+			 * sdintr()), or an HBA may lose them across a port or
+			 * controller reset. So also arm a fallback timeout
+			 * with the usual TRAN_BUSY retry interval. It is not
+			 * cancelled when the drain starts the command; it
+			 * does nothing unless a command is still waiting on
+			 * un_f_retry_on_drain when it fires.
+			 */
+			if (un->un_ncmds_in_transport > 0 &&
+			    un->un_retry_timeid == NULL &&
+			    (un->un_retry_bp == NULL ||
+			    un->un_retry_bp == bp)) {
+				sd_set_retry_bp(un, bp, 0,
+				    kstat_runq_back_to_waitq);
+				un->un_f_retry_on_drain = 1;
+				if (un->un_retry_drain_timeid == NULL) {
+					un->un_retry_drain_timeid =
+					    timeout(
+					    sd_start_retry_drain_timeout,
+					    un, un->un_busy_timeout / 500);
+				}
+				goto exit;
 			}
 
 			/*
@@ -15340,6 +15437,7 @@ sd_set_retry_bp(struct sd_lun *un, struct buf *bp, clock_t retry_delay,
 	if (un->un_retry_bp == NULL) {
 		ASSERT(un->un_retry_statp == NULL);
 		un->un_retry_bp = bp;
+		un->un_f_retry_on_drain = 0;
 
 		/*
 		 * If the user has not specified a delay the command should
@@ -15475,6 +15573,140 @@ sd_start_retry_command(void *arg)
 
 	SD_TRACE(SD_LOG_IO_CORE | SD_LOG_ERROR, un,
 	    "sd_start_retry_command: exit\n");
+}
+
+
+/*
+ *    Function: sd_start_retry_on_drain
+ *
+ * Description: Start the command waiting on un_retry_bp after it got
+ *		TRAN_BUSY while other commands were in transport, once
+ *		the last of them has completed (see sd_start_cmds()).
+ *		If a START STOP UNIT or a direct priority command is
+ *		pending, its completion path starts un_retry_bp instead.
+ *
+ *   Arguments: un - pointer to the softstate for the device.
+ *
+ *     Context: Called from sdintr() with SD_MUTEX held.
+ */
+
+static void
+sd_start_retry_on_drain(struct sd_lun *un)
+{
+	ASSERT(mutex_owned(SD_MUTEX(un)));
+
+	if (un->un_ncmds_in_transport == 0 &&
+	    sd_retry_on_drain_can_start(un)) {
+		sd_start_cmds(un, un->un_retry_bp);
+	}
+}
+
+
+/*
+ *    Function: sd_retry_on_drain_can_start
+ *
+ * Description: Return B_TRUE if a command is waiting on un_retry_bp for
+ *		the transport to drain and may be started now. It may
+ *		not while a timed retry, a START STOP UNIT or a direct
+ *		priority command is pending, nor while the device is
+ *		suspended: sd_ddi_suspend() has stopped waiting for the
+ *		transport by then, and puts the command back on the
+ *		waitq instead (as sd_return_command() does not start
+ *		the waitq while suspended either).
+ *
+ *     Context: Called with SD_MUTEX held.
+ */
+
+static boolean_t
+sd_retry_on_drain_can_start(struct sd_lun *un)
+{
+	ASSERT(mutex_owned(SD_MUTEX(un)));
+
+	return (un->un_f_retry_on_drain && un->un_retry_bp != NULL &&
+	    un->un_state != SD_STATE_SUSPENDED &&
+	    un->un_retry_timeid == NULL &&
+	    un->un_startstop_timeid == NULL &&
+	    un->un_direct_priority_timeid == NULL);
+}
+
+
+/*
+ *    Function: sd_is_rdwr_pkt
+ *
+ * Description: Return B_TRUE if the packet holds a READ or WRITE command
+ *		(any CDB group).
+ */
+
+static boolean_t
+sd_is_rdwr_pkt(struct scsi_pkt *pktp)
+{
+	uchar_t op = SD_GET_PKT_OPCODE(pktp) & 0x1F;
+
+	return (op == SCMD_READ || op == SCMD_WRITE);
+}
+
+
+/*
+ *    Function: sd_start_retry_drain_timeout
+ *
+ * Description: Fallback for sd_start_retry_on_drain(): start the command
+ *		waiting on un_retry_bp for the transport to drain, in case
+ *		that drain is never seen by sdintr(). If the command was
+ *		already started, or there is no such command any more,
+ *		this does nothing. If the command can not be started yet
+ *		(see sd_retry_on_drain_can_start()), the timeout is armed
+ *		again, as whatever blocks it may never start it either
+ *		(a direct priority command that gets TRAN_FATAL_ERROR
+ *		does not reach sdintr()). If other commands are still in
+ *		transport, the command may get TRAN_BUSY again, and
+ *		sd_start_cmds() then sets it up to wait for the drain and
+ *		arms this timeout again. While suspended, it also wakes
+ *		sd_ddi_suspend() once nothing is left in transport.
+ *
+ *   Arguments: arg - pointer to the softstate for the device.
+ *
+ *     Context: timeout(9F) thread context. May not sleep.
+ */
+
+static void
+sd_start_retry_drain_timeout(void *arg)
+{
+	struct sd_lun *un = arg;
+
+	ASSERT(un != NULL);
+	ASSERT(!mutex_owned(SD_MUTEX(un)));
+
+	mutex_enter(SD_MUTEX(un));
+
+	un->un_retry_drain_timeid = NULL;
+
+	if (sd_retry_on_drain_can_start(un)) {
+		SD_TRACE(SD_LOG_IO_CORE | SD_LOG_ERROR, un,
+		    "sd_start_retry_drain_timeout: un:0x%p STARTING bp:0x%p\n",
+		    un, un->un_retry_bp);
+		sd_start_cmds(un, un->un_retry_bp);
+	} else if (un->un_f_retry_on_drain && un->un_retry_bp != NULL) {
+		un->un_retry_drain_timeid = timeout(
+		    sd_start_retry_drain_timeout, un,
+		    un->un_busy_timeout / 500);
+	}
+
+	/*
+	 * If the last other command left transport without completing
+	 * (through a second TRAN_BUSY, or a retry that sd_retry_command()
+	 * put back on the waitq because we are suspended), nothing else
+	 * wakes sd_ddi_suspend(), which would then fail after waiting
+	 * sd_wait_cmds_complete seconds with nothing in transport. Do not
+	 * wake it while a direct priority restart is pending, as suspend
+	 * would cancel that restart's only reference to its command.
+	 */
+	if (un->un_state == SD_STATE_SUSPENDED &&
+	    un->un_ncmds_in_transport == 0 &&
+	    un->un_direct_priority_timeid == NULL) {
+		cv_broadcast(&un->un_disk_busy_cv);
+	}
+
+	mutex_exit(SD_MUTEX(un));
 }
 
 /*
@@ -16343,6 +16575,7 @@ sdintr(struct scsi_pkt *pktp)
 			goto not_successful;
 		}
 		sd_return_command(un, bp);
+		sd_start_retry_on_drain(un);
 
 		/*
 		 * Decrement counter to indicate that the callback routine
@@ -16536,6 +16769,8 @@ not_successful:
 
 exit:
 	SD_TRACE(SD_LOG_IO_CORE | SD_LOG_ERROR, un, "sdintr: exit\n");
+
+	sd_start_retry_on_drain(un);
 
 	/* Decrement counter to indicate that the callback routine is done. */
 	un->un_in_callback--;
