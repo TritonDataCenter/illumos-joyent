@@ -14,13 +14,15 @@
  */
 
 /*
- * List, show, enable, disable, settle and tag kernel hot patches.
+ * Load, unload, list, show, enable, disable, settle and tag kernel hot
+ * patches.
  */
 
 #include <err.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <ofmt.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -30,6 +32,8 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/types.h>
+#include <sys/modctl.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/hotpatch.h>
 
@@ -38,6 +42,10 @@
 
 /* Room for a time or a pause, as fmt_time() and fmt_pause() write them. */
 #define	HOTPATCH_FMTLEN		32
+
+/* How long unload keeps disabling a draining patch, and how often. */
+#define	HOTPATCH_DRAIN_SECS	30
+#define	HOTPATCH_DRAIN_INTERVAL	1
 
 typedef enum hotpatch_field {
 	HOTPATCH_FIELD_NAME,
@@ -71,6 +79,8 @@ usage(FILE *fp, int status)
 {
 	(void) fprintf(fp,
 	    "Usage:\n"
+	    "\thotpatchadm load [-p] <file>\n"
+	    "\thotpatchadm unload [-f] <patch>\n"
 	    "\thotpatchadm list [-H] [-o field[,...] [-p]]\n"
 	    "\thotpatchadm show <patch>\n"
 	    "\thotpatchadm enable <patch>\n"
@@ -367,6 +377,30 @@ do_tag(int argc, char *argv[])
 }
 
 /*
+ * The errors that switching a patch can fail with, from an ioctl or from the
+ * patch module's _init.
+ */
+static void __NORETURN
+switch_failed(const char *verb, const char *name, int error)
+{
+	switch (error) {
+	case EBUSY:
+		errx(EXIT_FAILURE, "failed to %s %s: a thread is in the "
+		    "affected code, or another patch replaces the same "
+		    "function", verb, name);
+	case EAGAIN:
+		errx(EXIT_FAILURE, "failed to %s %s: another patch is being "
+		    "changed, or a CPU was in a high-level interrupt handler; "
+		    "try again", verb, name);
+	case E2BIG:
+		errx(EXIT_FAILURE, "failed to %s %s: the time allowed for "
+		    "checking thread stacks ran out", verb, name);
+	default:
+		errc(EXIT_FAILURE, error, "failed to %s %s", verb, name);
+	}
+}
+
+/*
  * Say why an enable, disable or settle failed. The caller passes errno in,
  * since the calls made here to find out more can overwrite it.
  */
@@ -383,6 +417,12 @@ set_failed(int fd, int cmd, const char *verb, const char *name, int error)
 		errx(EXIT_FAILURE, "%s last reported an attempt to reach the "
 		    "bug it fixes at %s; disabling it now may re-expose a live "
 		    "attack (use -f to disable anyway)", name, when);
+	case EPERM:
+		if (cmd == HOTPATCH_IOC_DISABLE) {
+			errx(EXIT_FAILURE, "%s can't be disabled: it was built "
+			    "to be removed only by rebooting", name);
+		}
+		break;
 	case EBUSY:
 		if (cmd == HOTPATCH_IOC_SETTLE) {
 			errx(EXIT_FAILURE, "%s isn't settled: a thread is "
@@ -394,19 +434,255 @@ set_failed(int fd, int cmd, const char *verb, const char *name, int error)
 			errx(EXIT_FAILURE, "%s is disabled but still draining: "
 			    "threads are running its code", name);
 		}
-		errx(EXIT_FAILURE, "failed to %s %s: a thread is in the "
-		    "affected code, or another patch replaces the same "
-		    "function", verb, name);
-	case EAGAIN:
-		errx(EXIT_FAILURE, "failed to %s %s: another patch is being "
-		    "changed, or a CPU was in a high-level interrupt handler; "
-		    "try again", verb, name);
-	case E2BIG:
-		errx(EXIT_FAILURE, "failed to %s %s: the time allowed for "
-		    "checking thread stacks ran out", verb, name);
-	default:
-		errc(EXIT_FAILURE, error, "failed to %s %s", verb, name);
+		break;
 	}
+	switch_failed(verb, name, error);
+}
+
+/*
+ * The IDs of the installed modules, in ascending order, as modinfo(8) walks
+ * them.
+ */
+static int *
+installed_ids(uint_t *np)
+{
+	struct modinfo mi;
+	int *ids = NULL;
+	uint_t n = 0, max = 0;
+
+	bzero(&mi, sizeof (mi));
+	mi.mi_id = mi.mi_nextid = -1;
+	mi.mi_info = MI_INFO_ALL | MI_INFO_NOBASE;
+	while (modctl(MODINFO, mi.mi_id, &mi) == 0) {
+		if (n == max) {
+			max = max == 0 ? 512 : max * 2;
+			if ((ids = reallocarray(ids, max, sizeof (int))) ==
+			    NULL) {
+				err(EXIT_FAILURE, "failed to allocate memory");
+			}
+		}
+		ids[n++] = mi.mi_id;
+	}
+	*np = n;
+	return (ids);
+}
+
+static boolean_t
+id_in(const int *ids, uint_t n, int id)
+{
+	for (uint_t i = 0; i < n; i++) {
+		if (ids[i] == id)
+			return (B_TRUE);
+	}
+	return (B_FALSE);
+}
+
+/*
+ * A refused patch fails its module's _init with the error from
+ * hotpatch_register(), and modctl() returns that error. The kernel logs the
+ * reason.
+ */
+static void __NORETURN
+load_failed(const char *file, int error)
+{
+	switch (error) {
+	case EPERM:
+		errx(EXIT_FAILURE, "failed to load %s: the patch replaces a "
+		    "function that can't be patched; the kernel log has the "
+		    "reason", file);
+	case ENOTSUP:
+		errx(EXIT_FAILURE, "failed to load %s: the patch was refused: "
+		    "it isn't built for this platform, or the code it replaces "
+		    "doesn't match its records or qualification; the kernel "
+		    "log has the reason", file);
+	case ENOENT:
+		errx(EXIT_FAILURE, "failed to load %s: it, or a module or "
+		    "function it needs, wasn't found", file);
+	case EEXIST:
+		errx(EXIT_FAILURE, "failed to load %s: a patch of the same "
+		    "name is already loaded", file);
+	case EINVAL:
+		errx(EXIT_FAILURE, "failed to load %s: it isn't a valid "
+		    "module, or its patch is malformed; the kernel log has the "
+		    "reason", file);
+	default:
+		switch_failed("load", file, error);
+	}
+}
+
+static int
+do_load(int argc, char *argv[])
+{
+	char path[MAXPATHLEN], cwd[MAXPATHLEN];
+	boolean_t use_path = B_FALSE, found = B_FALSE;
+	hotpatch_info_t *info;
+	struct stat st;
+	uint_t nids;
+	uint32_t count;
+	int *ids, c, fd, id;
+
+	while ((c = getopt(argc, argv, "p")) != -1) {
+		switch (c) {
+		case 'p':
+			use_path = B_TRUE;
+			break;
+		default:
+			usage(stderr, EXIT_FAILURE);
+		}
+	}
+	if (optind != argc - 1)
+		usage(stderr, EXIT_FAILURE);
+
+	if (use_path || argv[optind][0] == '/') {
+		if (strlcpy(path, argv[optind], sizeof (path)) >=
+		    sizeof (path)) {
+			errx(EXIT_FAILURE, "path too long: %s", argv[optind]);
+		}
+	} else {
+		if (getcwd(cwd, sizeof (cwd)) == NULL) {
+			err(EXIT_FAILURE, "failed to get the current "
+			    "directory");
+		}
+		if (snprintf(path, sizeof (path), "%s/%s", cwd,
+		    argv[optind]) >= sizeof (path)) {
+			errx(EXIT_FAILURE, "path too long: %s", argv[optind]);
+		}
+	}
+	if (!use_path && stat(path, &st) != 0)
+		err(EXIT_FAILURE, "%s", path);
+
+	/* Fails early without privileges, and loads the driver. */
+	fd = hotpatch_open(O_RDONLY);
+
+	ids = installed_ids(&nids);
+	if (modctl(MODLOAD, use_path ? 1 : 0, path, &id) != 0)
+		load_failed(argv[optind], errno);
+
+	info = fetch_list(fd, &count);
+	(void) close(fd);
+	for (uint32_t i = 0; i < count; i++) {
+		if (info[i].hpi_modid == id) {
+			(void) printf("%s\n", info[i].hpi_name);
+			found = B_TRUE;
+		}
+	}
+	free(info);
+
+	if (!found) {
+		/* Only a module this command loaded is unloaded again. */
+		if (id_in(ids, nids, id)) {
+			errx(EXIT_FAILURE, "%s is already loaded (id %d), and "
+			    "has no hot patch", argv[optind], id);
+		}
+		if (modctl(MODUNLOAD, id) != 0) {
+			err(EXIT_FAILURE, "%s registered no hot patch, and "
+			    "unloading it (id %d) failed", argv[optind], id);
+		}
+		errx(EXIT_FAILURE, "%s registered no hot patch, so it was "
+		    "unloaded", argv[optind]);
+	}
+	free(ids);
+	return (EXIT_SUCCESS);
+}
+
+/*
+ * Disable the patch, and keep disabling it while it drains, so that its
+ * module can be unloaded.
+ */
+static void
+unload_disable(int fd, hotpatch_name_t *hpn, const char *name)
+{
+	hrtime_t deadline = gethrtime() +
+	    (hrtime_t)HOTPATCH_DRAIN_SECS * NANOSEC;
+	hotpatch_info_t hpi;
+
+	for (;;) {
+		if (!find_patch(fd, name, &hpi))
+			errx(EXIT_FAILURE, "no such patch: %s", name);
+		if (hpi.hpi_state == HOTPATCH_STATE_DISABLED)
+			return;
+		if (ioctl(fd, HOTPATCH_IOC_DISABLE, hpn) != 0 &&
+		    hpi.hpi_state == HOTPATCH_STATE_ENABLED &&
+		    errno != EAGAIN) {
+			set_failed(fd, HOTPATCH_IOC_DISABLE, "unload", name,
+			    errno);
+		}
+		if (find_patch(fd, name, &hpi) &&
+		    hpi.hpi_state == HOTPATCH_STATE_DISABLED) {
+			return;
+		}
+		if (gethrtime() >= deadline) {
+			if (hpi.hpi_state == HOTPATCH_STATE_ENABLED) {
+				set_failed(fd, HOTPATCH_IOC_DISABLE, "unload",
+				    name, EAGAIN);
+			}
+			errx(EXIT_FAILURE, "%s is disabled but still "
+			    "draining after %d seconds: threads are running "
+			    "its code; run unload again later", name,
+			    HOTPATCH_DRAIN_SECS);
+		}
+		(void) sleep(HOTPATCH_DRAIN_INTERVAL);
+	}
+}
+
+static int
+do_unload(int argc, char *argv[])
+{
+	hotpatch_info_t *info;
+	hotpatch_name_t hpn;
+	const char *name;
+	uint32_t count;
+	int c, fd, id = -1;
+
+	bzero(&hpn, sizeof (hpn));
+	while ((c = getopt(argc, argv, "f")) != -1) {
+		switch (c) {
+		case 'f':
+			hpn.hpn_flags |= HOTPATCH_SET_FORCE;
+			break;
+		default:
+			usage(stderr, EXIT_FAILURE);
+		}
+	}
+	if (optind != argc - 1)
+		usage(stderr, EXIT_FAILURE);
+	name = argv[optind];
+	set_name(hpn.hpn_name, name);
+
+	fd = hotpatch_open(O_RDWR);
+	info = fetch_list(fd, &count);
+	for (uint32_t i = 0; i < count && id == -1; i++) {
+		if (strcmp(info[i].hpi_name, name) == 0)
+			id = info[i].hpi_modid;
+	}
+	if (id == -1)
+		errx(EXIT_FAILURE, "no such patch: %s", name);
+
+	/* The module can't be unloaded while it has another patch in use. */
+	for (uint32_t i = 0; i < count; i++) {
+		if (info[i].hpi_modid == id &&
+		    strcmp(info[i].hpi_name, name) != 0 &&
+		    info[i].hpi_state != HOTPATCH_STATE_DISABLED) {
+			errx(EXIT_FAILURE, "%s's module %s also has patch %s, "
+			    "which is %s; unload that first", name,
+			    info[i].hpi_module, info[i].hpi_name,
+			    state_name(&info[i]));
+		}
+	}
+	free(info);
+
+	unload_disable(fd, &hpn, name);
+	(void) close(fd);
+
+	if (modctl(MODUNLOAD, id) != 0) {
+		if (errno == EBUSY) {
+			errx(EXIT_FAILURE, "%s is disabled, but its module (id "
+			    "%d) is busy and wasn't unloaded", name, id);
+		}
+		err(EXIT_FAILURE, "%s is disabled, but unloading its module "
+		    "(id %d) failed", name, id);
+	}
+	return (EXIT_SUCCESS);
 }
 
 static int
@@ -448,6 +724,10 @@ main(int argc, char *argv[])
 
 	argc--;
 	argv++;
+	if (strcmp(argv[0], "load") == 0)
+		return (do_load(argc, argv));
+	if (strcmp(argv[0], "unload") == 0)
+		return (do_unload(argc, argv));
 	if (strcmp(argv[0], "list") == 0)
 		return (do_list(argc, argv));
 	if (strcmp(argv[0], "show") == 0)

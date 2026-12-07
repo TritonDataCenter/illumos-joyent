@@ -16,14 +16,16 @@
 
 #
 # Drive the hotpatch_sample module through hotpatchadm(8): a patch without
-# records is refused while records are required; once loaded it can be
-# listed, shown, disabled, enabled, settled and tagged; its module can't be
-# unloaded while it is enabled; and bad arguments are refused.
+# records is refused while records are required; a module without a patch is
+# put back as it was; once loaded the patch can be listed, shown, disabled,
+# enabled, settled and tagged; its module can't be unloaded while it is
+# enabled; unload removes it; and bad arguments are refused.
 #
 
 unalias -a
 
 PATCH=hotpatch_sample
+TGT=hotpatch_ktest_tgt
 ADM=${HOTPATCHADM:-/usr/sbin/hotpatchadm}
 result=0
 
@@ -41,7 +43,17 @@ fatal()
 
 modid()
 {
-	modinfo | awk -v m=$PATCH '$6 == m { print $1 }'
+	modinfo | awk -v m=${1:-$PATCH} '$6 == m { print $1 }'
+}
+
+# Loading a module that registers no patch fails and leaves it as it was.
+no_patch()
+{
+	typeset before=$(modid $TGT)
+
+	refused "loaded $TGT, which has no patch" $ADM load -p misc/ktest/$TGT
+	[[ $(modid $TGT) == "$before" ]] ||
+	    fail "load left $TGT loaded as '$(modid $TGT)', not '$before'"
 }
 
 state()
@@ -116,16 +128,22 @@ trap cleanup EXIT
 ok $ADM list
 [[ $(policy) == 1 ]] ||
     fatal "records aren't required; is another hotpatch test running?"
-err=$(modload -p misc/ktest/$PATCH 2>&1) &&
+err=$($ADM load -p misc/ktest/$PATCH 2>&1) &&
     fail "loaded a patch without records"
-[[ $err == *"not supported"* ]] ||
+[[ $err == *"was refused"* ]] ||
     fail "patch without records refused for another reason: $err"
-[[ -z $(modid) ]] || fatal "patch without records loaded"
+[[ -z $(modid) ]] || fatal "patch without records left loaded"
 changed=1
 print "$POLICY/W 0" | mdb -kw >/dev/null
 
-modload -p misc/ktest/$PATCH || fatal "modload $PATCH failed"
+no_patch
+refused "loaded a missing file" $ADM load /nonexistent/$PATCH
+got=$($ADM load -p misc/ktest/$PATCH) || fatal "load $PATCH failed"
+[[ $got == "$PATCH" ]] || fail "load printed '$got', not $PATCH"
 expect_state enabled
+got=$($ADM load -p misc/ktest/$PATCH) || fail "loading $PATCH again failed"
+[[ $got == "$PATCH" ]] || fail "loading again printed '$got', not $PATCH"
+no_patch
 
 got=$($ADM list -Hpo name,funcs | grep "^$PATCH:")
 [[ $got == "$PATCH:1" ]] || fail "list -p: expected $PATCH:1, got '$got'"
@@ -157,9 +175,10 @@ refused "showed a missing patch" $ADM show nonexistent_patch
 refused "settled a missing patch" $ADM settle nonexistent_patch
 refused "enabled a missing patch" $ADM enable nonexistent_patch
 refused "accepted a bad subcommand" $ADM bogus
+refused "unloaded a missing patch" $ADM unload nonexistent_patch
 
-ok $ADM disable $PATCH
-ok modunload -i $(modid)
+ok $ADM unload $PATCH
+[[ -z $(modid) ]] || fail "$PATCH still loaded after unload"
 got=$(state)
 [[ -z $got ]] || fail "patch still listed after unload, as '$got'"
 

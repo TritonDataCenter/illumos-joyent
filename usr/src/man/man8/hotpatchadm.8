@@ -10,13 +10,21 @@
 .\"
 .\" Copyright 2026 Edgecast Cloud LLC.
 .\"
-.Dd December 6, 2026
+.Dd December 7, 2026
 .Dt HOTPATCHADM 8
 .Os
 .Sh NAME
 .Nm hotpatchadm
 .Nd kernel hot patch administration
 .Sh SYNOPSIS
+.Nm
+.Cm load
+.Op Fl p
+.Ar file
+.Nm
+.Cm unload
+.Op Fl f
+.Ar patch
 .Nm
 .Cm list
 .Op Fl H
@@ -42,12 +50,18 @@
 A kernel hot patch is a kernel module that replaces functions in the running
 kernel.
 Loading the module with
-.Xr modload 8
+.Nm Cm load
 applies the patch: each function it replaces is redirected to the new code
 in the patch module.
 The
 .Nm
-utility lists loaded hot patches and turns them off and on.
+utility loads and unloads hot patches, lists them, and turns them off and on.
+A patch module can also be loaded with
+.Xr modload 8 ,
+but
+.Cm load
+prints the name of the patch the module registered, and fails if it
+registered none.
 .Pp
 A patch is refused when it loads unless it was built for the running kernel,
 carries a record of each function it replaces that matches the code running
@@ -86,16 +100,55 @@ shown by
 .Cm list .
 .Pp
 A patch module cannot be unloaded while its patch is enabled or draining.
-To remove a patch, disable it, repeat
-.Cm disable
-until
-.Cm list
-shows it as
-.Sy disabled ,
-and then unload the module with
-.Xr modunload 8 .
+.Cm unload
+disables the patch, waits for it to drain, and unloads its module.
 .Sh SUBCOMMANDS
 .Bl -tag -width Ds
+.It Xo
+.Cm load
+.Op Fl p
+.Ar file
+.Xc
+Load the patch module
+.Ar file
+and print the name of each patch it registered.
+A relative
+.Ar file
+is taken from the current directory.
+With
+.Fl p ,
+.Ar file
+is a module name, such as
+.Pa misc/fix-1234 ,
+found on the module search path, as
+.Xr modload 8
+finds it with
+.Fl p .
+.Pp
+If the patch is refused,
+.Cm load
+fails, the module is not left loaded, and the kernel log has the reason.
+If
+.Ar file
+loads but registers no patch, it is unloaded again, unless it was already
+loaded, and
+.Cm load
+fails.
+.It Xo
+.Cm unload
+.Op Fl f
+.Ar patch
+.Xc
+Disable
+.Ar patch ,
+disable it again while it drains, for up to 30 seconds, and then unload the
+module that provides it.
+.Fl f
+is as for
+.Cm disable .
+If the module provides another patch that is not disabled,
+.Cm unload
+changes nothing and fails.
 .It Xo
 .Cm list
 .Op Fl H
@@ -185,16 +238,14 @@ displays it as given; the kernel does not check it.
 .Ex -std
 .Sh EXAMPLES
 .Bl -tag -width Ds
-.It Sy Example 1 No Removing a hot patch
+.It Sy Example 1 No Applying and removing a hot patch
 .Bd -literal
+# hotpatchadm load /var/tmp/fix-1234
+fix-1234
 # hotpatchadm list -o name,id,state,pause
 NAME                     ID    STATE      PAUSE
 fix-1234                 312   enabled    1.842ms
-# hotpatchadm disable fix-1234
-# hotpatchadm list -o name,state
-NAME                     STATE
-fix-1234                 disabled
-# modunload -i 312
+# hotpatchadm unload fix-1234
 .Ed
 .El
 .Sh INTERFACE STABILITY
