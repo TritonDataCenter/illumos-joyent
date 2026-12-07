@@ -125,7 +125,7 @@ tags = ['functional', 'clean_mirror']
 
 [tests/functional/cli_root/zdb]
 tests = ['zdb_001_neg', 'zdb_002_pos', 'zdb_003_pos', 'zdb_004_pos',
-    'zdb_005_pos']
+    'zdb_005_pos', 'zdb_read_child_error', 'zdb_read_missing_top']
 tags = ['functional', 'cli_root', 'zdb']
 pre =
 post =
@@ -188,8 +188,9 @@ tests = ['zfs_inherit_001_neg', 'zfs_inherit_002_neg', 'zfs_inherit_003_pos']
 tags = ['functional', 'cli_root', 'zfs_inherit']
 
 [tests/functional/cli_root/zfs_load-key]
-tests = ['zfs_load-key', 'zfs_load-key_all', 'zfs_load-key_file',
-    'zfs_load-key_location', 'zfs_load-key_noop', 'zfs_load-key_recursive']
+tests = ['zfs_load-key', 'zfs_load-key_all', 'zfs_load-key_concurrent_use',
+    'zfs_load-key_file', 'zfs_load-key_location', 'zfs_load-key_noop',
+    'zfs_load-key_recursive']
 tags = ['functional', 'cli_root', 'zfs_load-key']
 
 [tests/functional/cli_root/zfs_mount]
@@ -353,7 +354,7 @@ pre =
 post =
 
 [tests/functional/cli_root/zpool_detach]
-tests = ['zpool_detach_001_neg']
+tests = ['zpool_detach_001_neg', 'zpool_detach_spare_throttle']
 tags = ['functional', 'cli_root', 'zpool_detach']
 
 [tests/functional/cli_root/zpool_expand]
@@ -395,7 +396,8 @@ tests = ['zpool_import_001_pos', 'zpool_import_002_pos',
     'import_cachefile_shared_device',
     'import_paths_changed',
     'import_devices_missing',
-    'zpool_import_encrypted', 'zpool_import_encrypted_load']
+    'zpool_import_encrypted', 'zpool_import_encrypted_load',
+    'zpool_import_errata3']
 tags = ['functional', 'cli_root', 'zpool_import']
 
 [tests/functional/cli_root/zpool_labelclear]
@@ -559,12 +561,15 @@ tests = ['exec_001_pos', 'exec_002_neg']
 tags = ['functional', 'exec']
 
 [tests/functional/features/async_destroy]
-tests = ['async_destroy_001_pos']
+tests = ['async_destroy_001_pos', 'async_destroy_disabled_zil']
 tags = ['functional', 'async_destroy']
 
 [tests/functional/fault]
 tests = ['zpool_status_-s', 'auto_spare_sorted_001_pos',
-    'objset_open_prop_error', 'zil_get_data_error', 'write_error_throttle']
+    'objset_open_prop_error', 'zil_get_data_error', 'write_error_throttle',
+    'deadlist_read_error', 'suspend_resume_reexecute', 'flush_error',
+    'write_indirect_read_error', 'zfs_create_prop_error',
+    'mount_root_read_error']
 tags = ['functional', 'fault']
 
 [tests/functional/grow_pool]
@@ -630,7 +635,8 @@ tests = ['migration_001_pos', 'migration_002_pos', 'migration_003_pos',
 tags = ['functional', 'migration']
 
 [tests/functional/mmap]
-tests = ['mmap_read_001_pos', 'mmap_write_001_pos']
+tests = ['mmap_read_001_pos', 'mmap_snapshot_sync', 'mmap_write_001_pos',
+    'mmap_inactive_unmount']
 tags = ['functional', 'mmap']
 
 [tests/functional/mmp]
@@ -737,7 +743,8 @@ tests = ['removal_sanity', 'removal_all_vdev', 'removal_check_space',
     'removal_with_remove', 'removal_with_scrub', 'removal_with_send',
     'removal_with_send_recv', 'removal_with_snapshot', 'removal_with_write',
     'removal_with_zdb', 'removal_resume_export',
-    'remove_mirror', 'remove_mirror_sanity', 'remove_raidz']
+    'remove_mirror', 'remove_mirror_sanity', 'remove_raidz',
+    'remove_attach_mirror']
 tags = ['functional', 'removal']
 
 [tests/functional/rename_dirs]
@@ -745,7 +752,7 @@ tests = ['rename_dirs_001_pos']
 tags = ['functional', 'rename_dirs']
 
 [tests/functional/replacement]
-tests = ['replacement_001_pos', 'replacement_002_pos']
+tests = ['replacement_001_pos', 'replacement_002_pos', 'scrub_after_replace']
 tags = ['functional', 'replacement']
 
 [tests/functional/reservation]
@@ -779,8 +786,9 @@ tests = ['rsend_001_pos', 'rsend_002_pos', 'rsend_003_pos', 'rsend_004_pos',
     'send-c_recv_dedup', 'send_encrypted_files', 'send_encrypted_freeobjects',
     'send_encrypted_hierarchy', 'send_encrypted_props',
     'send_encrypted_truncated_files', 'send_realloc_files',
-    'send_realloc_encrypted_files', 'send_holds',
-    'send_mixed_raw', 'send-wDR_encrypted_zvol']
+    'send_realloc_encrypted_files', 'send_holds', 'send_freeobjects',
+    'send_realloc_dnode_size', 'send_spill_block',
+    'send_mixed_raw', 'send_raw_large_blocks', 'send-wDR_encrypted_zvol']
 tags = ['functional', 'rsend']
 
 [tests/functional/scrub_mirror]
@@ -792,8 +800,8 @@ tags = ['functional', 'scrub_mirror']
 tests = ['slog_001_pos', 'slog_002_pos', 'slog_003_pos', 'slog_004_pos',
     'slog_005_pos', 'slog_006_pos', 'slog_007_pos', 'slog_008_neg',
     'slog_009_neg', 'slog_010_neg', 'slog_011_neg', 'slog_012_neg',
-    'slog_013_pos', 'slog_014_pos', 'slog_lwb_write_error',
-    'slog_replay_fs_001', 'slog_replay_fs_002',
+    'slog_013_pos', 'slog_014_pos', 'slog_lwb_write_error', 'slog_record_pad',
+    'slog_replay_fs_001', 'slog_replay_fs_002', 'slog_replay_fs_reused_object',
     'slog_replay_fs_split_truncate', 'slog_replay_fs_split_write',
     'slog_replay_indirect_eof', 'slog_replay_indirect_order',
     'slog_replay_volume_split_boundary', 'slog_replay_volume_split_write']
@@ -825,7 +833,7 @@ tags = ['functional', 'threadsappend']
 
 [tests/functional/trim]
 tests = ['autotrim_integrity', 'autotrim_config', 'autotrim_trim_integrity',
-    'trim_integrity', 'trim_config']
+    'trim_integrity', 'trim_config', 'trim_ioctl_sync']
 tags = ['functional', 'trim']
 
 [tests/functional/truncate]
@@ -845,6 +853,8 @@ tests = [
     'userquota_010_pos', 'userquota_011_pos', 'userquota_012_neg',
     'userquota_013_pos',
     'userspace_001_pos', 'userspace_002_pos', 'userspace_003_pos',
+    'userspace_encrypted', 'userspace_encrypted_incomplete_mac',
+    'userspace_send_encrypted', 'userspace_send_encrypted_changes',
     'groupspace_001_pos', 'groupspace_002_pos', 'groupspace_003_pos' ]
 tags = ['functional', 'userquota']
 
@@ -868,7 +878,7 @@ tags = ['functional', 'write_dirs']
 tests = ['xattr_001_pos', 'xattr_002_neg', 'xattr_003_neg', 'xattr_004_pos',
     'xattr_005_pos', 'xattr_006_pos', 'xattr_007_neg', 'xattr_008_pos',
     'xattr_009_neg', 'xattr_010_neg', 'xattr_011_pos', 'xattr_012_pos',
-    'xattr_013_pos']
+    'xattr_013_pos', 'xattr_014_pos']
 tags = ['functional', 'xattr']
 
 [tests/functional/zvol/zvol_ENOSPC]
@@ -886,8 +896,9 @@ pre =
 post =
 
 [tests/functional/zvol/zvol_misc]
-tests = ['zvol_misc_001_neg', 'zvol_misc_002_pos', 'zvol_misc_003_neg',
-    'zvol_misc_004_pos', 'zvol_misc_005_neg', 'zvol_misc_006_pos']
+tests = ['zvol_free_offset', 'zvol_misc_001_neg', 'zvol_misc_002_pos',
+    'zvol_misc_003_neg', 'zvol_misc_004_pos', 'zvol_misc_005_neg',
+    'zvol_misc_006_pos']
 tags = ['functional', 'zvol', 'zvol_misc']
 
 [tests/functional/zvol/zvol_swap]

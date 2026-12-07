@@ -1462,7 +1462,10 @@ vdev_raidz_combrec(const spa_t *spa, raidz_map_t *rm, const blkptr_t *bp,
 
 		orig[n - 1] = malloc(rm->rm_col[0].rc_size);
 		if (orig[n - 1] == NULL) {
-			ret = ENOMEM;
+			/*
+			 * 0 means failed reconstruction.
+			 */
+			ret = 0;
 			goto done;
 		}
 
@@ -1586,7 +1589,8 @@ vdev_raidz_read(vdev_t *vd, const blkptr_t *bp, void *data,
 	for (c = rm->rm_cols - 1; c >= 0; c--) {
 		rc = &rm->rm_col[c];
 		cvd = vdev_child(vd, rc->rc_devidx);
-		if (cvd == NULL || cvd->v_state != VDEV_STATE_HEALTHY) {
+		if (cvd == NULL || (cvd->v_state != VDEV_STATE_HEALTHY &&
+		    cvd->v_state != VDEV_STATE_DEGRADED)) {
 			if (c >= rm->rm_firstdatacol)
 				rm->rm_missingdata++;
 			else
@@ -1762,14 +1766,14 @@ reconstruct:
 		ASSERT(cvd != NULL);
 		rc->rc_error = cvd->v_read(cvd, NULL,
 		    rc->rc_data, rc->rc_offset, rc->rc_size);
-		if (rc->rc_error == 0)
-			n++;
+		n++;
 		rc->rc_tried = 1;
 		rc->rc_skipped = 0;
 	}
 	/*
 	 * If we managed to read anything more, retry the
-	 * reconstruction.
+	 * reconstruction. This must happen even if all of those reads
+	 * failed, so the error counts include the new failures.
 	 */
 	if (n > 0)
 		goto reconstruct;

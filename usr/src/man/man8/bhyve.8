@@ -26,7 +26,7 @@
 .\" Portions Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
 .\" Copyright 2026 Oxide Computer Company
 .\"
-.Dd February 9, 2026
+.Dd December 1, 2026
 .Dt BHYVE 8
 .Os
 .Sh NAME
@@ -165,7 +165,7 @@ The default value for each of
 and
 .Ar threads
 is 1.
-The current maximum number of guest virtual CPUs is 32.
+The current maximum number of guest virtual CPUs is 254.
 If
 .Ar numcpus
 is not specified then it will be calculated from the other arguments.
@@ -200,6 +200,18 @@ is specified, the fw_cfg file contains the string as data.
 If a
 .Cm file
 is specified, bhyve reads the file and adds the file content as fw_cfg data.
+.Ar data
+must not be empty.
+A
+.Ar name
+or
+.Ar data
+that contains a newline is not preserved by
+.Va config.dump .
+The fw_cfg file is recorded in the configuration as described under
+.Va fwcfg.file
+in
+.Xr bhyve_config 5 .
 .It Fl G Xo
 .Sm off
 .Oo Ar w Oc
@@ -978,7 +990,7 @@ interrupts.
 Ignore accesses to unimplemented Model Specific Registers (MSRs).
 This is intended for debug purposes.
 .It Fl x
-The guest's local APIC is configured in x2APIC mode.
+Advertise x2APIC support to the guest.
 .It Fl Y
 Disable MPtable generation.
 .It Ar vmname

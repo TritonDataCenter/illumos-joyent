@@ -26,6 +26,7 @@
  * Copyright (c) 2014 Integros [integros.com]
  * Copyright (c) 2017, Intel Corporation.
  * Copyright 2020 Joyent, Inc.
+ * Copyright 2026 Oxide Computer Company
  */
 
 #include <sys/sysmacros.h>
@@ -1743,19 +1744,30 @@ zio_taskq_dispatch(zio_t *zio, zio_taskq_type_t q, boolean_t cutinline)
 	    flags, &zio->io_tqent);
 }
 
+/*
+ * Is thread one of the pool's taskq threads for I/O type t and taskq type q?
+ */
+static boolean_t
+zio_taskq_thread_member(spa_t *spa, zio_type_t t, zio_taskq_type_t q,
+    kthread_t *thread)
+{
+	spa_taskqs_t *tqs = &spa->spa_zio_taskq[t][q];
+
+	for (uint_t i = 0; i < tqs->stqs_count; i++) {
+		if (taskq_member(tqs->stqs_taskq[i], thread))
+			return (B_TRUE);
+	}
+
+	return (B_FALSE);
+}
+
 static boolean_t
 zio_taskq_member(zio_t *zio, zio_taskq_type_t q)
 {
-	kthread_t *executor = zio->io_executor;
-	spa_t *spa = zio->io_spa;
-
 	for (zio_type_t t = 0; t < ZIO_TYPES; t++) {
-		spa_taskqs_t *tqs = &spa->spa_zio_taskq[t][q];
-		uint_t i;
-		for (i = 0; i < tqs->stqs_count; i++) {
-			if (taskq_member(tqs->stqs_taskq[i], executor))
-				return (B_TRUE);
-		}
+		if (zio_taskq_thread_member(zio->io_spa, t, q,
+		    zio->io_executor))
+			return (B_TRUE);
 	}
 
 	return (B_FALSE);
@@ -2004,6 +2016,14 @@ zio_reexecute(zio_t *pio)
 	for (int c = 0; c < ZIO_CHILD_TYPES; c++)
 		pio->io_child_error[c] = 0;
 
+	/*
+	 * Start a fresh allocation trace.  A write that keeps failing is
+	 * reexecuted indefinitely, and each attempt would otherwise add to
+	 * the same list until it reaches its limit.
+	 */
+	metaslab_trace_fini(&pio->io_alloc_list);
+	metaslab_trace_init(&pio->io_alloc_list);
+
 	if (IO_IS_ALLOCATING(pio))
 		BP_ZERO(pio->io_bp);
 
@@ -2028,10 +2048,23 @@ zio_reexecute(zio_t *pio)
 
 	/*
 	 * Now that all children have been reexecuted, execute the parent.
-	 * We don't reexecute "The Godfather" I/O here as it's the
-	 * responsibility of the caller to wait on it.
+	 *
+	 * A "Godfather" I/O is never a child, so we get here with one only
+	 * at the top of a reexecution, in one of two ways:
+	 *
+	 * - zio_resume() reexecutes the pool's suspend root.  That has never
+	 *   been executed, so io_executor is NULL.  zio_resume() executes it
+	 *   with zio_wait() next, so we must not execute it here.
+	 *
+	 * - zio_done() reexecutes a Godfather because some of its children
+	 *   must be reexecuted at once.  It has been executed but has not
+	 *   completed, so io_executor is set, and its waiter will wait
+	 *   forever unless we execute it again here.
+	 *
+	 * We don't need io_lock to read io_executor: nothing else executes
+	 * or completes the Godfather until we execute it below.
 	 */
-	if (!(pio->io_flags & ZIO_FLAG_GODFATHER)) {
+	if (!(pio->io_flags & ZIO_FLAG_GODFATHER) || pio->io_executor != NULL) {
 		pio->io_queued_timestamp = gethrtime();
 		zio_execute(pio);
 	}
@@ -2082,6 +2115,10 @@ zio_resume(spa_t *spa)
 	 * Reexecute all previously suspended i/o.
 	 */
 	mutex_enter(&spa->spa_suspend_lock);
+	if (spa->spa_suspended != ZIO_SUSPEND_NONE)
+		cmn_err(CE_WARN, "Pool '%s' was suspended and is being "
+		    "resumed. Failed I/O will be retried.",
+		    spa_name(spa));
 	spa->spa_suspended = ZIO_SUSPEND_NONE;
 	cv_broadcast(&spa->spa_suspend_cv);
 	pio = spa->spa_suspend_zio_root;
@@ -3556,6 +3593,26 @@ zio_vdev_io_start(zio_t *zio)
 		if ((zio = vdev_queue_io(zio)) == NULL)
 			return (NULL);
 
+		/*
+		 * A TRIM waits for the device, so it must run in the TRIM
+		 * issue taskq. vdev_queue_io() and vdev_queue_io_done() can
+		 * start a queued TRIM in another zio's issue or interrupt
+		 * thread, so dispatch it to the TRIM issue taskq. A
+		 * CONFIG_WRITER or PROBE zio is not redirected:
+		 * zio_taskq_dispatch() would send it to the NULL taskq, where
+		 * this check would fail again, and it would be redispatched
+		 * forever.
+		 */
+		if (zio->io_type == ZIO_TYPE_TRIM &&
+		    !(zio->io_flags &
+		    (ZIO_FLAG_CONFIG_WRITER | ZIO_FLAG_PROBE)) &&
+		    !zio_taskq_thread_member(zio->io_spa, ZIO_TYPE_TRIM,
+		    ZIO_TASKQ_ISSUE, curthread)) {
+			zio_vdev_io_reissue(zio);
+			zio_taskq_dispatch(zio, ZIO_TASKQ_ISSUE, B_FALSE);
+			return (NULL);
+		}
+
 		if (!vdev_accessible(vd, zio)) {
 			zio->io_error = SET_ERROR(ENXIO);
 			zio_interrupt(zio);
@@ -3580,14 +3637,17 @@ zio_vdev_io_done(zio_t *zio)
 	}
 
 	ASSERT(zio->io_type == ZIO_TYPE_READ ||
-	    zio->io_type == ZIO_TYPE_WRITE || zio->io_type == ZIO_TYPE_TRIM);
+	    zio->io_type == ZIO_TYPE_WRITE ||
+	    zio->io_type == ZIO_TYPE_IOCTL ||
+	    zio->io_type == ZIO_TYPE_TRIM);
 
 	if (zio->io_delay)
 		zio->io_delay = gethrtime() - zio->io_delay;
 
 	if (vd != NULL && vd->vdev_ops->vdev_op_leaf) {
 
-		vdev_queue_io_done(zio);
+		if (zio->io_type != ZIO_TYPE_IOCTL)
+			vdev_queue_io_done(zio);
 
 		if (zio->io_type == ZIO_TYPE_WRITE)
 			vdev_cache_write(zio);
@@ -3599,7 +3659,8 @@ zio_vdev_io_done(zio_t *zio)
 		if (zio_injection_enabled && zio->io_error == 0)
 			zio->io_error = zio_handle_label_injection(zio, EIO);
 
-		if (zio->io_error && zio->io_type != ZIO_TYPE_TRIM) {
+		if (zio->io_error && zio->io_type != ZIO_TYPE_IOCTL &&
+		    zio->io_type != ZIO_TYPE_TRIM) {
 			if (!vdev_accessible(vd, zio)) {
 				zio->io_error = SET_ERROR(ENXIO);
 			} else {
@@ -4410,7 +4471,7 @@ zio_done(zio_t *zio)
 	 */
 	if ((zio->io_flags & ZIO_FLAG_GODFATHER) &&
 	    (zio->io_reexecute & ZIO_REEXECUTE_SUSPEND))
-		zio->io_reexecute = 0;
+		zio->io_reexecute &= ~ZIO_REEXECUTE_SUSPEND;
 
 	if (ZIO_SHOULD_REEXECUTE(zio)) {
 		/*

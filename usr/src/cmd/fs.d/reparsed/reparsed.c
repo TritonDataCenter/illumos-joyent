@@ -26,6 +26,7 @@
 /*
  * Copyright 2019 Joyent, Inc.
  * Copyright 2026 Oxide Computer Company
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 /*
@@ -220,26 +221,19 @@ reparsed_doorfunc(void *cookie, char *argp, size_t arg_size,
 	char *cp, *buf, *sbuf, res_buf[DOOR_RESULT_BUFSZ];
 	reparsed_door_res_t *resp;
 	ucred_t *uc = NULL;
-	pid_t pid;
+	boolean_t kernel;
 
 	/*
 	 * The only legitimate caller is the kernel, via reparse_kderef().
-	 * Kernel upcalls are reported with a pid of 0, which no user process
-	 * can have.
 	 */
 	if (door_ucred(&uc) != 0) {
 		reparsed_door_call_error(EPERM, 0);
 		/* NOTREACHED */
 	}
-	pid = ucred_getpid(uc);
+	kernel = ucred_iskernel(uc);
 	ucred_free(uc);
-	if (pid != 0) {
+	if (!kernel) {
 		reparsed_door_call_error(EPERM, 0);
-		/* NOTREACHED */
-	}
-
-	if ((argp == NULL) || (arg_size == 0)) {
-		reparsed_door_call_error(EINVAL, 0);
 		/* NOTREACHED */
 	}
 
@@ -344,6 +338,12 @@ start_reparsed_svcs()
 	if ((doorfd = door_create(reparsed_doorfunc, NULL,
 	    DOOR_REFUSE_DESC|DOOR_NO_CANCEL)) == -1) {
 		syslog(LOG_ERR, "Unable to create door");
+		return (1);
+	}
+	/* A request is a string and so must contain at least one byte. */
+	if (door_setparam(doorfd, DOOR_PARAM_DATA_MIN, 1) != 0) {
+		syslog(LOG_ERR, "Unable to set door parameters");
+		(void) door_revoke(doorfd);
 		return (1);
 	}
 

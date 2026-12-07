@@ -145,7 +145,13 @@ enum x2apic_state {
 #define	VM_MAX_SEG_NAMELEN	128
 
 #ifdef _KERNEL
-#define	VM_MAXCPU	64			/* maximum virtual cpus */
+/*
+ * The greatest number of vCPUs that a VM may have. A vCPU is addressed by its
+ * vcpuid as an APIC ID so, until guests can use x2APIC, this must stay below
+ * the xAPIC broadcast ID of 0xff. The limit applied to each VM is vmm_maxcpus,
+ * see vmm.c.
+ */
+#define	VM_MAXCPU	254
 #endif
 
 /*
@@ -466,7 +472,8 @@ struct vcpu_cpuid_entry {
 /*
  * Emulate Intel-style fallback behavior (emit highest "standard" entry) if the
  * queried function/index do not match.  If not set, emulate AMD-style, where
- * all zeroes are returned in such cases.
+ * all zeroes are returned in such cases.  If set, but there are no "standard"
+ * entries, all zeroes are likewise returned.
  */
 #define	VCC_FLAG_INTEL_FALLBACK		(1 << 1)
 

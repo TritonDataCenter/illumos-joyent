@@ -89,9 +89,9 @@ split_iov(struct iovec *iov, size_t *niov1, size_t offset, size_t *niov2)
 	}
 
 	/* The entry iov[count] needs to be split. */
-	*niov1 = count + 1;
 	*niov2 = *niov1 - count;
-	memmove(&iov[count + 1], &iov[count], sizeof(struct iovec) * (*niov2));
+	*niov1 = count + 1;
+	memmove(&iov[count + 1], &iov[count], sizeof (struct iovec) * (*niov2));
 	iov[count].iov_len = resid;
 	iov[count + 1].iov_base = (char *)iov[count].iov_base + resid;
 	iov[count + 1].iov_len -= resid;
@@ -247,7 +247,7 @@ iov_bunch_next_chunk(iov_bunch_t *iob, caddr_t *chunk, size_t *chunk_sz)
 		return (false);
 	}
 
-	*chunk_sz = iob->ib_iov->iov_len - iob->ib_offset;
+	*chunk_sz = MIN(iob->ib_iov->iov_len - iob->ib_offset, iob->ib_remain);
 	*chunk = (caddr_t)iob->ib_iov->iov_base + iob->ib_offset;
 	iob->ib_remain -= *chunk_sz;
 	iob->ib_iov++;

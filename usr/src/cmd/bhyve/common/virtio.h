@@ -345,10 +345,17 @@ struct virtio_consts {
 };
 
 /*
+ * The largest queue size permitted by the virtio specification.
+ */
+#define	VQ_QSIZE_MAX	32768
+
+/*
  * Data structure allocated (statically) per virtual queue.
  *
- * Drivers may change vq_qsize after a reset.  When the guest OS
- * requests a device reset, the hypervisor first calls
+ * Device models declare the maximum size of each queue with
+ * vi_vq_set_qsize().  A modern driver may reduce vq_qsize below that
+ * maximum after a reset, and a reset restores the maximum.  When the
+ * guest OS requests a device reset, the hypervisor first calls
  * vs->vs_vc->vc_reset(); then the data structure below is
  * reinitialized (for each virtqueue: vs->vs_vc->vc_nvq).
  *
@@ -366,6 +373,7 @@ struct virtio_consts {
 #define	VQ_ENABLED	0x02	/* set if the queue was enabled */
 struct vqueue_info {
 	uint16_t vq_qsize;	/* size of this queue (a power of 2) */
+	uint16_t vq_qsize_max;	/* maximum size presented by the device */
 	void	(*vq_notify)(void *, struct vqueue_info *);
 				/* called instead of vc_notify, if not NULL */
 
@@ -417,6 +425,8 @@ vq_has_descs(struct vqueue_info *vq)
 	return (vq_ring_ready(vq) && vq->vq_last_avail != vq->vq_avail->idx);
 }
 
+bool	vi_is_modern(struct virtio_softc *);
+
 /*
  * Deliver an interrupt to the guest for a specific MSI-X queue or
  * event.
@@ -424,8 +434,14 @@ vq_has_descs(struct vqueue_info *vq)
 static inline void
 vi_interrupt(struct virtio_softc *vs, uint8_t isr, uint16_t msix_idx)
 {
-	if (!(vs->vs_status & VIRTIO_CONFIG_STATUS_DRIVER_OK))
+	/*
+	 * A driver using the legacy interface may use a queue before it sets
+	 * DRIVER_OK, and a transitional device must support that.
+	 */
+	if ((vs->vs_status & VIRTIO_CONFIG_STATUS_DRIVER_OK) == 0 &&
+	    (isr != VIRTIO_PCI_ISR_INTR || vi_is_modern(vs))) {
 		return;
+	}
 
 	if (pci_msix_enabled(vs->vs_pi)) {
 		pci_generate_msix(vs->vs_pi, msix_idx);
@@ -534,7 +550,6 @@ virtio_pci_capcfg_t *vi_pci_cfg_bybaraddr(struct virtio_softc *,
     uint8_t, uint64_t, uint32_t);
 void	vi_reset_dev(struct virtio_softc *);
 void	vi_set_debug(struct virtio_softc *, bool);
-bool	vi_is_modern(struct virtio_softc *);
 void	vi_error(struct virtio_softc *, const char *, ...) __PRINTFLIKE(2);
 
 int	vq_getchain(struct vqueue_info *vq, struct iovec *iov, int niov,
@@ -555,6 +570,7 @@ uint64_t vi_pci_read(struct pci_devinst *pi, int baridx, uint64_t offset,
 void	vi_pci_write(struct pci_devinst *pi, int baridx, uint64_t offset,
 	    int size, uint64_t value);
 
+void	vi_vq_set_qsize(struct vqueue_info *, uint16_t);
 void	vi_vq_init(struct virtio_softc *);
 void	vi_legacy_vq_init(struct virtio_softc *, uint32_t);
 
