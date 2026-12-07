@@ -589,7 +589,8 @@ hpk_verify_test(ktest_ctx_hdl_t *ctx)
 	d.hpd_records = brec;
 	d.hpd_nrecords = 1;
 	if ((good_b = hotpatch_register(&d, &hdl)) == 0) {
-		good_b = (hptgt_block() == 2) ? 0 : -1;
+		good_b = (hpk_redirected(hptgt_block) &&
+		    hptgt_block() == 2) ? 0 : -1;
 		(void) hpk_release(hdl);
 	}
 

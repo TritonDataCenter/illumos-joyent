@@ -146,6 +146,7 @@ hpk_busy_test(ktest_ctx_hdl_t *ctx)
 	KT_ASSERT3S(err, ==, EBUSY, ctx);
 
 	KT_ASSERT0(hotpatch_register(&desc, &hdl), ctx);
+	KT_ASSERTG(hpk_redirected(hptgt_block), ctx, out);
 	KT_ASSERT3SG(hptgt_block(), ==, 2, ctx, out);
 	KT_ASSERT0G(hotpatch_disable(hdl), ctx, out);
 	KT_ASSERT0(hotpatch_unregister(hdl), ctx);
@@ -222,10 +223,13 @@ hpk_active_test(ktest_ctx_hdl_t *ctx)
 	hotpatch_retries = 1;
 	err = hotpatch_register(&desc, &hdl);
 	hotpatch_retries = retries;
-	if (err != 0) {
+	if (err != 0 || !hpk_redirected(hptgt_block)) {
 		hptgt_unblock();
 		thread_join(old_did);
 		KT_ASSERT0(err, ctx);
+		(void) hpk_release(hdl);
+		KT_FAIL(ctx, "hptgt_block() isn't redirected");
+		return;
 	}
 
 	new_did = thread_create(NULL, 0, hpk_block_thread, NULL, 0, &p0,

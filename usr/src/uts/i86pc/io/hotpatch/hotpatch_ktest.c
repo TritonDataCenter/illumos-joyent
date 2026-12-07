@@ -93,6 +93,16 @@ hpk_block_thread(void *arg __unused)
 	thread_exit();
 }
 
+/*
+ * Whether fn starts with the jmp (opcode 0xe9) that hotpatch writes. Tests
+ * check this before calling a target that blocks unless it is redirected.
+ */
+boolean_t
+hpk_redirected(int (*fn)(void))
+{
+	return (*(const uint8_t *)(uintptr_t)fn == 0xe9);
+}
+
 int
 hpk_try(const char *module, const char *name, uint_t sympos, int (*new)(void))
 {
