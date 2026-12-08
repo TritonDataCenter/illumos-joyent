@@ -5962,7 +5962,6 @@ f usr/lib/devfsadm/linkmod/SUNW_smp_link.so 0755 root sys
 f usr/lib/devfsadm/linkmod/SUNW_tape_link.so 0755 root sys
 f usr/lib/devfsadm/linkmod/SUNW_usb_link.so 0755 root sys
 f usr/lib/devfsadm/linkmod/SUNW_vscan_link.so 0755 root sys
-f usr/lib/devfsadm/linkmod/SUNW_xen_link.so 0755 root sys
 f usr/lib/devfsadm/linkmod/SUNW_zfs_link.so 0755 root sys
 f usr/lib/devfsadm/linkmod/SUNW_zut_link.so 0755 root sys
 f usr/lib/diff3prog 0555 root bin
@@ -10366,7 +10365,6 @@ f usr/lib/mdb/kvm/amd64/krtld.so 0555 root sys
 f usr/lib/mdb/kvm/amd64/lofs.so 0555 root sys
 f usr/lib/mdb/kvm/amd64/logindmux.so 0555 root sys
 f usr/lib/mdb/kvm/amd64/mac.so 0555 root sys
-f usr/lib/mdb/kvm/amd64/mdb_kb.so 0555 root sys
 f usr/lib/mdb/kvm/amd64/mdb_ks.so 0555 root sys
 f usr/lib/mdb/kvm/amd64/mm.so 0555 root sys
 f usr/lib/mdb/kvm/amd64/mpt.so 0555 root sys
