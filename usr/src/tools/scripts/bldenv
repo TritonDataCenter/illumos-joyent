@@ -28,9 +28,9 @@
 # Copyright 2020 Oxide Computer Company
 # Copyright 2024 Bill Sommerfeld <sommerfeld@hamachi.org>
 #
-# Uses supplied "env" file, based on /opt/onbld/etc/env, to set shell variables
-# before spawning a shell for doing a release-style builds interactively
-# and incrementally.
+# Uses supplied "env" file, based on $OPTHOME/onbld/etc/env, to set shell
+# variables before spawning a shell for doing a release-style builds
+# interactively and incrementally.
 #
 
 function fatal_error
@@ -116,6 +116,12 @@ install -s -m 0555 -u root -g bin -f /export0/jg/on10-se/proto/root_sparc/usr/bi
 
 # main
 builtin basename
+
+# OPTHOME  may be set in the environment to override /opt
+if [ "$OPTHOME" = "" ]; then
+	OPTHOME=/opt
+	export OPTHOME
+fi
 
 # boolean flags (true/false)
 typeset flags=(
@@ -215,11 +221,11 @@ if [[ -f "$1" ]]; then
 		source "./$1"
 	fi
 else
-	if [[ -f "/opt/onbld/env/$1" ]]; then
-		source "/opt/onbld/env/$1"
+	if [[ -f "$OPTHOME/onbld/env/$1" ]]; then
+		source "$OPTHOME/onbld/env/$1"
 	else
 		printf \
-		    'Cannot find env file as either %s or /opt/onbld/env/%s\n' \
+		    'Cannot find env file as either %s or $OPTHOME/onbld/env/%s\n' \
 		    "$1" "$1"
 		exit 1
 	fi
@@ -295,10 +301,8 @@ fi
 PKGARCHIVE="${PKGARCHIVE}${SUFFIX}"
 
 #	Set PATH for a build
-PATH="/opt/onbld/bin:/opt/onbld/bin/${MACH}:/opt/SUNWspro/bin:/usr/ccs/bin:/usr/bin:/usr/sbin:/usr/ucb:/usr/etc:/usr/openwin/bin:/usr/sfw/bin:/opt/sfw/bin:."
-if [[ "${SUNWSPRO}" != "" ]]; then
-	export PATH="${SUNWSPRO}/bin:$PATH"
-fi
+PATH="$OPTHOME/onbld/bin:$OPTHOME/onbld/bin/${MACH}"
+PATH="$PATH:/usr/bin:/usr/sbin:/opt/local/bin:."
 
 if [[ -n "${MAKE}" ]]; then
 	if [[ -x "${MAKE}" ]]; then
