@@ -44,7 +44,22 @@
  *
  *     amd64: move memcmp checks upfront
  *
- * Adapted to illumos by reworking macros.
+ * Adapted to illumos by reworking macros. In addition, this version
+ * differs from FreeBSD in the following ways, do not lose these when
+ * resyncing:
+ *
+ * - memcmp(p, p, n) returns 0 without dereferencing p (as the old C
+ *   implementation did).
+ * - On mismatch, the result is computed from the words already loaded
+ *   into registers. FreeBSD re-reads the buffers byte by byte, which can
+ *   walk past the end of the buffers if they are modified concurrently.
+ * - In the 32-byte loop, if the reloaded 16-byte block compares equal
+ *   (the buffers changed under us), a non-zero value is returned, since
+ *   a difference was already seen; we never report equality without
+ *   having compared the whole buffer.
+ * - After the 32-byte loop, the remaining 1 to 32 bytes are compared as
+ *   the last (overlapping) 32 bytes of the buffers, instead of going
+ *   back through the size dispatch.
  */
 
 /*
@@ -58,7 +73,6 @@
 	xorl	%eax,%eax
 	cmpq	%rdi,%rsi
 	je	100000f
-10:
 	cmpq	$16,%rdx
 	ja	101632f
 
@@ -158,9 +172,28 @@
 	leaq	32(%rsi),%rsi
 	subq	$32,%rdx
 	cmpq	$32,%rdx
-	jae	103200b
-	cmpb	$0,%dl
-	jne	10b
+	ja	103200b
+
+	/*
+	 * 0 to 32 bytes remain. The buffers are longer than 32 bytes, so
+	 * compare the last 32 bytes directly, overlapping bytes already
+	 * compared, instead of going back through the size dispatch.
+	 */
+	leaq	-32(%rdi,%rdx),%rdi
+	leaq	-32(%rsi,%rdx),%rsi
+	movq	(%rdi),%r8
+	movq	8(%rdi),%r9
+	subq	(%rsi),%r8
+	subq	8(%rsi),%r9
+	orq	%r8,%r9
+	jnz	10320000f
+
+	movq	16(%rdi),%r8
+	movq	24(%rdi),%r9
+	subq	16(%rsi),%r8
+	subq	24(%rsi),%r9
+	orq	%r8,%r9
+	jnz	10320016f
 	popq	%rbp
 	ret
 
@@ -180,17 +213,24 @@
 	jne	90f
 	movq	8(%rdi),%r8
 	movq	8(%rsi),%r9
+	cmpq	%r8,%r9
+	jne	90f
+	/*
+	 * The block compared equal on reload: the buffers changed under
+	 * us. A difference was seen, so do not report equality.
+	 */
+	movl	$1,%eax
+	popq	%rbp
+	ret
 
 /*
  * %r8 and %r9 hold the (zero-extended, little-endian) words from b1 and
- * b2. All bytes preceding them have compared equal; the first differing
- * byte is the lowest one set in %r8 ^ %r9. If the words are equal
- * (the buffers changed under us), report equality.
+ * b2, and they differ. All bytes preceding them have compared equal; the
+ * first differing byte is the lowest one set in %r8 ^ %r9.
  */
 90:
 	movq	%r8,%rcx
 	xorq	%r9,%rcx
-	jz	91f
 	bsfq	%rcx,%rcx
 	andl	$0x38,%ecx
 	shrq	%cl,%r8
@@ -198,7 +238,6 @@
 	movzbl	%r8b,%eax
 	movzbl	%r9b,%r8d
 	subl	%r8d,%eax
-91:
 	popq	%rbp
 	ret
 	SET_SIZE(memcmp)
