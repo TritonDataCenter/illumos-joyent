@@ -57,7 +57,7 @@
  *   (the buffers changed under us), a non-zero value is returned, since
  *   a difference was already seen; we never report equality without
  *   having compared the whole buffer.
- * - After the 32-byte loop, the remaining 1 to 32 bytes are compared as
+ * - After the 32-byte loop, the remaining 0 to 32 bytes are compared as
  *   the last (overlapping) 32 bytes of the buffers, instead of going
  *   back through the size dispatch.
  */
@@ -161,12 +161,12 @@
 	orq	%r8,%r9
 	jnz	10320000f
 
-	movq    16(%rdi),%r8
-	movq    24(%rdi),%r9
-	subq    16(%rsi),%r8
-	subq    24(%rsi),%r9
+	movq	16(%rdi),%r8
+	movq	24(%rdi),%r9
+	subq	16(%rsi),%r8
+	subq	24(%rsi),%r9
 	orq	%r8,%r9
-	jnz     10320016f
+	jnz	10320016f
 
 	leaq	32(%rdi),%rdi
 	leaq	32(%rsi),%rsi
