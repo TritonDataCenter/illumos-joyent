@@ -1217,6 +1217,8 @@ ict_tiocsctty(file_t *fp, int cmd, intptr_t arg, int lxcmd)
  * We hold no tty_hold() here, so we can call freectty() directly, just like
  * the stream head does for TIOCNOTTY on the terminal itself.
  */
+static major_t lx_sy_major = DDI_MAJOR_T_NONE;
+
 /* ARGSUSED */
 static int
 ict_tiocnotty(file_t *fp, int cmd, intptr_t arg, int lxcmd)
@@ -1224,8 +1226,11 @@ ict_tiocnotty(file_t *fp, int cmd, intptr_t arg, int lxcmd)
 	vnode_t *vp = fp->f_vnode;
 	int error, rv;
 
-	if (vp->v_type == VCHR &&
-	    getmajor(vp->v_rdev) == ddi_name_to_major("sy")) {
+	if (lx_sy_major == DDI_MAJOR_T_NONE)
+		lx_sy_major = ddi_name_to_major("sy");
+
+	if (vp->v_type == VCHR && lx_sy_major != DDI_MAJOR_T_NONE &&
+	    getmajor(vp->v_rdev) == lx_sy_major) {
 		/* freectty() always assumes curproc. */
 		if (freectty(B_FALSE) == EINTR)
 			return (set_errno(EINTR));
