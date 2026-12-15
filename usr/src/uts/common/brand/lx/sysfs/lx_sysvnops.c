@@ -651,10 +651,10 @@ lxsys_lookup(vnode_t *dp, char *comp, vnode_t **vpp, pathname_t *pathp,
  * lxsys_mkdir(): Vnode operation for VOP_MKDIR()
  *
  * Directories cannot be created in sysfs, but Linux returns EEXIST (rather
- * than EPERM) when the name already exists. This matters for things like
- * systemd's mkdir_parents(), which walks every path component calling
- * mkdir() and ignores EEXIST, e.g. for /sys/fs/cgroup when a cgroup2 file
- * system is mounted there.
+ * than EPERM or EACCES) when the name already exists. This matters for
+ * things like systemd's mkdir_parents(), which walks every path component
+ * calling mkdir() and ignores EEXIST, e.g. for /sys/fs/cgroup when a cgroup2
+ * file system is mounted there.
  */
 /* ARGSUSED */
 static int
@@ -674,10 +674,20 @@ lxsys_mkdir(vnode_t *dvp, char *nm, vattr_t *va, vnode_t **vpp, cred_t *cr,
 
 	/*
 	 * Linux returns EACCES to a caller without write access to the
-	 * parent directory, and EPERM only to one that has it (root).
+	 * parent directory, and EPERM to one that has it.  Linux sysfs
+	 * directories are owned by root with mode 0755 (0555 for /sys
+	 * itself), so root may write to them by their mode, with or without
+	 * capabilities, and anyone else needs CAP_DAC_OVERRIDE, which LX
+	 * maps to PRIV_FILE_DAC_WRITE.  Our own lx_sysfs modes are all 0555,
+	 * so we don't use lxsys_access() here.
+	 *
+	 * illumos policy requires all zone privileges for a non-root caller
+	 * to override the mode of a root-owned file, so such a caller with
+	 * only CAP_DAC_OVERRIDE gets EACCES where Linux returns EPERM.
 	 */
-	if ((error = lxsys_access(dvp, VWRITE, 0, cr, ct)) != 0)
-		return (error);
+	if ((crgetuid(cr) != 0 || (dvp->v_flag & VROOT) != 0) &&
+	    secpolicy_vnode_access2(cr, dvp, 0, 0, VWRITE) != 0)
+		return (EACCES);
 
 	return (EPERM);
 }
