@@ -1016,8 +1016,6 @@ valid_usr_range(caddr_t addr, size_t len, uint_t prot, struct as *as,
 int
 pf_is_memory(pfn_t pf)
 {
-	if (pfn_is_foreign(pf))
-		return (0);
 	return (address_in_memlist(phys_install, pfn_to_pa(pf), 1));
 }
 
@@ -2645,7 +2643,7 @@ pfnzero(pfn_t pfn, uint_t off, uint_t len)
 	ASSERT(off <= MMU_PAGESIZE);
 	ASSERT(off + len <= MMU_PAGESIZE);
 
-	if (kpm_enable && !pfn_is_foreign(pfn)) {
+	if (kpm_enable) {
 		pp_addr2 = hat_kpm_pfn2va(pfn);
 		kpreempt_disable();
 	} else {
@@ -2668,9 +2666,8 @@ pfnzero(pfn_t pfn, uint_t off, uint_t len)
 		bzero(pp_addr2 + off, len);
 	}
 
-	if (!kpm_enable || pfn_is_foreign(pfn)) {
+	if (!kpm_enable)
 		mutex_exit(ppaddr_mutex);
-	}
 
 	kpreempt_enable();
 }
