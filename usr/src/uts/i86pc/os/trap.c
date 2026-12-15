@@ -2023,7 +2023,6 @@ dump_ttrace(void)
 				break;
 
 			case TT_TRAP:
-			case TT_EVENT:
 				type = rec->ttr_regs.r_trapno;
 				(void) snprintf(data2, sizeof (data2), fmt2,
 				    "trap", type);
