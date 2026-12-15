@@ -125,7 +125,8 @@ tags = ['functional', 'clean_mirror']
 
 [tests/functional/cli_root/zdb]
 tests = ['zdb_001_neg', 'zdb_002_pos', 'zdb_003_pos', 'zdb_004_pos',
-    'zdb_005_pos', 'zdb_read_child_error', 'zdb_read_missing_top']
+    'zdb_005_pos', 'zdb_read_child_error', 'zdb_read_indirect',
+    'zdb_read_missing_top']
 tags = ['functional', 'cli_root', 'zdb']
 pre =
 post =
@@ -246,7 +247,8 @@ tests = ['zfs_reservation_001_pos', 'zfs_reservation_002_pos']
 tags = ['functional', 'cli_root', 'zfs_reservation']
 
 [tests/functional/resilver]
-tests = ['resilver_restart_001', 'resilver_restart_002']
+tests = ['resilver_dedup_free', 'resilver_restart_001',
+    'resilver_restart_002']
 tags = ['functional', 'resilver']
 
 [tests/functional/cli_root/zfs_rollback]
@@ -441,7 +443,8 @@ tests = ['zpool_replace_001_neg', 'zpool_replace_002_neg', 'replace-o_ashift',
 tags = ['functional', 'cli_root', 'zpool_replace']
 
 [tests/functional/cli_root/zpool_resilver]
-tests = ['zpool_resilver_bad_args', 'zpool_resilver_restart']
+tests = ['zpool_resilver_bad_args', 'zpool_resilver_restart',
+    'zpool_resilver_write_errors']
 tags = ['functional', 'cli_root', 'zpool_resilver']
 
 [tests/functional/cli_root/zpool_scrub]
@@ -743,6 +746,8 @@ tests = ['removal_sanity', 'removal_all_vdev', 'removal_check_space',
     'removal_with_remove', 'removal_with_scrub', 'removal_with_send',
     'removal_with_send_recv', 'removal_with_snapshot', 'removal_with_write',
     'removal_with_zdb', 'removal_resume_export',
+    'removal_scrub_after_replace', 'removal_spare_damage',
+    'removal_split_resilver', 'removal_with_split_damage',
     'remove_mirror', 'remove_mirror_sanity', 'remove_raidz',
     'remove_attach_mirror']
 tags = ['functional', 'removal']
