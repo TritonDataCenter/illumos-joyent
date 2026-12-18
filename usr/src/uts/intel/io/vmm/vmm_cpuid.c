@@ -122,6 +122,7 @@
 #define	CPUID_0000_000F	(0xF)
 #define	CPUID_0000_0010	(0x10)
 #define	CPUID_0000_0015	(0x15)
+#define	CPUID_0000_001F	(0x1F)
 #define	CPUID_8000_0000	(0x80000000)
 #define	CPUID_8000_0001	(0x80000001)
 #define	CPUID_8000_0002	(0x80000002)
@@ -133,8 +134,14 @@
 #define	CPUID_8000_001D	(0x8000001D)
 #define	CPUID_8000_001E	(0x8000001E)
 #define	CPUID_8000_0020	(0x80000020)
+#define	CPUID_8000_0026	(0x80000026)
 
-#define	CPUID_VM_HIGH	0x40000000
+#define	CPUID_VM_SIGNATURE	0x40000000
+#define	CPUID_BHYVE_FEATURES	0x40000001
+#define	CPUID_VM_HIGH		CPUID_BHYVE_FEATURES
+
+/* Features advertised in CPUID_BHYVE_FEATURES %eax */
+#define	CPUID_BHYVE_FEAT_EXT_DEST_ID	(1UL << 0) /* MSI Extended Dest ID */
 
 static const struct vcpu_cpuid_entry cpuid_empty_entry = { 0 };
 
@@ -144,7 +151,9 @@ static const struct vcpu_cpuid_entry cpuid_empty_entry = { 0 };
  * first valid match based on the function/index and flags will be emitted.
  *
  * If no match is found, but Intel-style fallback is configured, then the
- * highest standard leaf encountered will be emitted.
+ * highest standard leaf encountered will be emitted.  If there is no such leaf
+ * (no standard leaves were configured), there is nothing to fall back to,
+ * and so an all-zeroes entry is emitted.
  */
 static const struct vcpu_cpuid_entry *
 cpuid_find_entry(const vcpu_cpuid_config_t *cfg, uint32_t func, uint32_t idx)
@@ -208,7 +217,7 @@ cpuid_find_entry(const vcpu_cpuid_config_t *cfg, uint32_t func, uint32_t idx)
 	if (matched_leaf || !intel_fallback) {
 		return (&cpuid_empty_entry);
 	} else {
-		return (last_std);
+		return (last_std != NULL ? last_std : &cpuid_empty_entry);
 	}
 }
 
@@ -283,7 +292,9 @@ cpuid_apply_runtime_reg_state(struct vcpu *vcpu, uint32_t func,
 			 */
 			*ebx = regs[1];
 			break;
-		case 1:
+		case 1: {
+			const uint32_t xsavec_xsaves = CPUID_EXTSTATE_XSAVEC |
+			    CPUID_EXTSTATE_XSAVES;
 			/*
 			 * Subleaf 1 reports the XSAVE area size required for
 			 * features enabled in %xcr0 and the IA32_XSS MSR via
@@ -298,11 +309,15 @@ cpuid_apply_runtime_reg_state(struct vcpu *vcpu, uint32_t func,
 			 * XSAVEC and IA32_XSS support, but the APM does not. To
 			 * handle these cases:
 			 *
-			 * 1. If the guest isn't a VMX guest, just copy the
-			 *    current reported save area size.
-			 * 2. If both the XSAVEC and XSAVES bits are clear in
-			 *    %eax, return a save area size of 0 in %ebx to
-			 *    match the SDM description.
+			 * 1. If the guest is a VMX guest, and both the XSAVEC
+			 *    and XSAVES bits are clear in %eax, return a save
+			 *    area size of 0 in %ebx to match the SDM.
+			 * 2. If %eax advertises XSAVEC or XSAVES, but the host
+			 *    supports neither, the host's reported save area
+			 *    size is not meaningful (it may be 0).  Report the
+			 *    size of the standard-format area for the features
+			 *    enabled in %xcr0 (subleaf 0 %ebx) instead, as
+			 *    would be needed by XSAVE.
 			 * 3. Otherwise, copy the host's reported save area
 			 *    size.
 			 *
@@ -315,24 +330,24 @@ cpuid_apply_runtime_reg_state(struct vcpu *vcpu, uint32_t func,
 			 *   the reported save area size will be too large, but
 			 *   the guest can still use XSAVEC safely.
 			 * - If the VM's explicit CPUID values advertise XSAVES
-			 *   support, but the host doesn't support XSAVES, the
+			 *   support, but the host supports only XSAVEC, the
 			 *   host's reported save area size will still be large
 			 *   enough for the xcr0-controlled state saved by
 			 *   XSAVEC. The area will be undersized for XSAVES,
 			 *   but this is OK because the guest can't execute
 			 *   XSAVES anyway (it will #UD).
 			 */
-			if (!vmm_is_intel()) {
+			if (vmm_is_intel() && (*eax & xsavec_xsaves) == 0) {
+				*ebx = 0;
+			} else if ((*eax & xsavec_xsaves) != 0 &&
+			    (regs[0] & xsavec_xsaves) == 0) {
+				cpuid_count(func, 0, regs);
 				*ebx = regs[1];
 			} else {
-				if ((*eax & (CPUID_EXTSTATE_XSAVEC |
-				    CPUID_EXTSTATE_XSAVES)) == 0) {
-					*ebx = 0;
-				} else {
-					*ebx = regs[1];
-				}
+				*ebx = regs[1];
 			}
 			break;
+		}
 		default:
 			/*
 			 * Other subleaves of leaf D report the relative sizes
@@ -378,7 +393,7 @@ vcpu_emulate_cpuid(struct vcpu *vcpu, uint64_t *rax, uint64_t *rbx,
 	} else {
 		const struct vcpu_cpuid_entry *ent = cpuid_find_entry(cfg, func,
 		    index);
-		ASSERT(ent != NULL);
+		VERIFY3P(ent, !=, NULL);
 
 		/*
 		 * The function and index in the found entry may differ from
@@ -564,7 +579,7 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 	if (cpu_exthigh != 0 && func >= 0x80000000) {
 		if (func > cpu_exthigh)
 			func = cpu_exthigh;
-	} else if (func >= 0x40000000) {
+	} else if (func >= CPUID_VM_SIGNATURE) {
 		if (func > CPUID_VM_HIGH)
 			func = CPUID_VM_HIGH;
 	} else if (func > cpu_high) {
@@ -619,6 +634,26 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 				logical_cpus = MIN(0xFF, threads * cores - 1);
 				regs[2] = (width << AMDID_COREID_SIZE_SHIFT) |
 				    logical_cpus;
+			} else if (vmm_is_intel()) {
+				/*
+				 * Some nested virtualization configurations set
+				 * AMD-specific bits even on Intel hardware. For
+				 * example, KVM sets the AMD
+				 * Fn8000_0008_EBX[IBRS] bit for guests when an
+				 * Intel CPU has CPUID.07H.00H:EDX[26]
+				 * (IBRS_IBPB) set. To prevent bhyve guests from
+				 * seeing features we don't support, we mask out
+				 * everything other than EAX, which has a shared
+				 * definition on Intel and AMD.
+				 *
+				 * See AMD APM Rev. 3.39 Vol. 3 E.4.7 and Intel
+				 * SDM Rev. 093US Vol. 1 Table 21-98 for details
+				 * on the respective definitions of 8000_0008
+				 * leaves.
+				 */
+				regs[1] = 0;
+				regs[2] = 0;
+				regs[3] = 0;
 			}
 			break;
 
@@ -769,7 +804,7 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 			regs[0] = vcpu_id;
 			threads = MIN(0xFF, threads - 1);
 			regs[1] = (threads << 8) |
-			    (vcpu_id >> log2(threads + 1));
+			    ((vcpu_id >> log2(threads + 1)) & 0xff);
 			/*
 			 * XXX Bhyve topology cannot yet represent >1 node per
 			 * processor.
@@ -796,6 +831,25 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 			regs[3] = 0;
 			break;
 
+		case CPUID_8000_0026:
+			/*
+			 * Extended CPU Topology on AMD.  Same format and
+			 * enumerated the same way as 0Bh but also provides
+			 * Complex and CCD topology information.  Guests will
+			 * prefer this when available over 0Bh so let's not
+			 * just pass through the host's values.  Since our
+			 * topology currently only covers threads/cores/sockets,
+			 * we gain nothing over 0Bh.
+			 */
+			if (!vmm_is_svm())
+				goto default_leaf;
+
+			regs[0] = 0;
+			regs[1] = 0;
+			regs[2] = 0;
+			regs[3] = 0;
+			break;
+
 		case CPUID_0000_0001:
 			do_cpuid(1, regs);
 
@@ -803,10 +857,13 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 			VERIFY0(error);
 
 			/*
-			 * Override the APIC ID only in ebx
+			 * Override the 8-bit Initial APIC ID only in ebx.
+			 * This truncates for vCPUs above 255 with the full
+			 * 32-bit ID provided in the extended topology leaves.
 			 */
 			regs[1] &= ~(CPUID_LOCAL_APIC_ID);
-			regs[1] |= (vcpu_id << CPUID_0000_0001_APICID_SHIFT);
+			regs[1] |= ((uint32_t)(vcpu_id & 0xff) <<
+			    CPUID_0000_0001_APICID_SHIFT);
 
 			/*
 			 * Don't expose VMX, SpeedStep, TME or SMX capability.
@@ -867,7 +924,7 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 			    &maxcpus);
 			logical_cpus = threads * cores;
 			regs[1] &= ~CPUID_HTT_CORES;
-			regs[1] |= (logical_cpus & 0xff) << 16;
+			regs[1] |= MIN(logical_cpus, 0xff) << 16;
 			regs[3] |= CPUID_HTT;
 			break;
 
@@ -895,7 +952,7 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 				level = (regs[0] >> 5) & 0x7;
 				if (level >= 3)
 					logical_cpus *= cores;
-				regs[0] |= (logical_cpus - 1) << 14;
+				regs[0] |= MIN(logical_cpus - 1, 0xfff) << 14;
 			}
 			break;
 
@@ -961,42 +1018,37 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 
 		case CPUID_0000_000B:
 			/*
-			 * Intel processor topology enumeration
+			 * Extended topology enumeration leaf supported on both
+			 * Intel and AMD.
 			 */
-			if (vmm_is_intel()) {
-				vm_get_topology(vm, &sockets, &cores, &threads,
-				    &maxcpus);
-				if (param == 0) {
-					logical_cpus = threads;
-					width = log2(logical_cpus);
-					level = CPUID_TYPE_SMT;
-					x2apic_id = vcpu_id;
-				}
-
-				if (param == 1) {
-					logical_cpus = threads * cores;
-					width = log2(logical_cpus);
-					level = CPUID_TYPE_CORE;
-					x2apic_id = vcpu_id;
-				}
-
-				if (param >= 2) {
-					width = 0;
-					logical_cpus = 0;
-					level = 0;
-					x2apic_id = 0;
-				}
-
-				regs[0] = width & 0x1f;
-				regs[1] = logical_cpus & 0xffff;
-				regs[2] = (level << 8) | (param & 0xff);
-				regs[3] = x2apic_id;
-			} else {
-				regs[0] = 0;
-				regs[1] = 0;
-				regs[2] = 0;
-				regs[3] = 0;
+			vm_get_topology(vm, &sockets, &cores, &threads,
+			    &maxcpus);
+			if (param == 0) {
+				logical_cpus = threads;
+				width = log2(logical_cpus);
+				level = CPUID_TYPE_SMT;
+				x2apic_id = vcpu_id;
 			}
+
+			if (param == 1) {
+				logical_cpus = threads * cores;
+				width = log2(logical_cpus);
+				level = CPUID_TYPE_CORE;
+				x2apic_id = vcpu_id;
+			}
+
+			if (param >= 2) {
+				width = 0;
+				logical_cpus = 0;
+				level = 0;
+				x2apic_id = 0;
+			}
+
+			regs[0] = width & 0x1f;
+			regs[1] = logical_cpus & 0xffff;
+			regs[2] = (level << 8) | (param & 0xff);
+			regs[3] = x2apic_id;
+
 			break;
 
 		case CPUID_0000_000D:
@@ -1080,11 +1132,37 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 			regs[3] = 0;
 			break;
 
-		case 0x40000000:
+		case CPUID_0000_001F:
+			/*
+			 * V2 Extended Topology Enumeration leaf on Intel.
+			 * Same format and enumerated the same way as 0Bh but
+			 * also provides Module, Tile and Die topology
+			 * information.  Guests will prefer this when available
+			 * over 0Bh so let's not just pass through the host's
+			 * values.  Since our topology currently only covers
+			 * threads/cores/sockets, we gain nothing over 0Bh.
+			 */
+			if (!vmm_is_intel())
+				goto default_leaf;
+
+			regs[0] = 0;
+			regs[1] = 0;
+			regs[2] = 0;
+			regs[3] = 0;
+			break;
+
+		case CPUID_VM_SIGNATURE:
 			regs[0] = CPUID_VM_HIGH;
 			bcopy(bhyve_id, &regs[1], 4);
 			bcopy(bhyve_id + 4, &regs[2], 4);
 			bcopy(bhyve_id + 8, &regs[3], 4);
+			break;
+
+		case CPUID_BHYVE_FEATURES:
+			regs[0] = CPUID_BHYVE_FEAT_EXT_DEST_ID;
+			regs[1] = 0;
+			regs[2] = 0;
+			regs[3] = 0;
 			break;
 
 		default:
@@ -1101,4 +1179,18 @@ default_leaf:
 	*ebx = regs[1];
 	*ecx = regs[2];
 	*edx = regs[3];
+}
+
+/*
+ * Returns whether the x2APIC CPUID flag is present for the given vCPU.
+ */
+bool
+vcpu_cpuid_x2apic_enabled(struct vcpu *vcpu)
+{
+	uint64_t regs[4] = { 0 };
+
+	regs[0] = CPUID_0000_0001;
+	vcpu_emulate_cpuid(vcpu, &regs[0], &regs[1], &regs[2], &regs[3]);
+
+	return ((regs[2] & CPUID2_X2APIC) != 0);
 }

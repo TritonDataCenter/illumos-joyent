@@ -46,6 +46,7 @@ file path=opt/zfs-tests/bin/mkbusy mode=0555
 file path=opt/zfs-tests/bin/mkfiles mode=0555
 file path=opt/zfs-tests/bin/mkholes mode=0555
 file path=opt/zfs-tests/bin/mktree mode=0555
+file path=opt/zfs-tests/bin/mmap_read_sync mode=0555
 file path=opt/zfs-tests/bin/mmapwrite mode=0555
 file path=opt/zfs-tests/bin/randfree_file mode=0555
 file path=opt/zfs-tests/bin/randwritecomp mode=0555
@@ -589,6 +590,12 @@ file path=opt/zfs-tests/tests/functional/cli_root/zdb/zdb_002_pos mode=0555
 file path=opt/zfs-tests/tests/functional/cli_root/zdb/zdb_003_pos mode=0555
 file path=opt/zfs-tests/tests/functional/cli_root/zdb/zdb_004_pos mode=0555
 file path=opt/zfs-tests/tests/functional/cli_root/zdb/zdb_005_pos mode=0555
+file path=opt/zfs-tests/tests/functional/cli_root/zdb/zdb_read_child_error \
+    mode=0555
+file path=opt/zfs-tests/tests/functional/cli_root/zdb/zdb_read_indirect \
+    mode=0555
+file path=opt/zfs-tests/tests/functional/cli_root/zdb/zdb_read_missing_top \
+    mode=0555
 dir  path=opt/zfs-tests/tests/functional/cli_root/zfs
 file path=opt/zfs-tests/tests/functional/cli_root/zfs/cleanup mode=0555
 file path=opt/zfs-tests/tests/functional/cli_root/zfs/setup mode=0555
@@ -1564,6 +1571,9 @@ file path=opt/zfs-tests/tests/functional/cli_root/zpool_detach/setup mode=0555
 file \
     path=opt/zfs-tests/tests/functional/cli_root/zpool_detach/zpool_detach_001_neg \
     mode=0555
+file \
+    path=opt/zfs-tests/tests/functional/cli_root/zpool_detach/zpool_detach_spare_throttle \
+    mode=0555
 dir  path=opt/zfs-tests/tests/functional/cli_root/zpool_expand
 file path=opt/zfs-tests/tests/functional/cli_root/zpool_expand/cleanup mode=0555
 file path=opt/zfs-tests/tests/functional/cli_root/zpool_expand/setup mode=0555
@@ -1890,6 +1900,9 @@ file \
     mode=0555
 file \
     path=opt/zfs-tests/tests/functional/cli_root/zpool_resilver/zpool_resilver_restart \
+    mode=0555
+file \
+    path=opt/zfs-tests/tests/functional/cli_root/zpool_resilver/zpool_resilver_write_errors \
     mode=0555
 dir  path=opt/zfs-tests/tests/functional/cli_root/zpool_scrub
 file path=opt/zfs-tests/tests/functional/cli_root/zpool_scrub/cleanup mode=0555
@@ -2445,6 +2458,7 @@ file path=opt/zfs-tests/tests/functional/fault/cleanup mode=0555
 file path=opt/zfs-tests/tests/functional/fault/deadlist_read_error mode=0555
 file path=opt/zfs-tests/tests/functional/fault/fault.cfg mode=0444
 file path=opt/zfs-tests/tests/functional/fault/flush_error mode=0555
+file path=opt/zfs-tests/tests/functional/fault/mount_root_read_error mode=0555
 file path=opt/zfs-tests/tests/functional/fault/objset_open_prop_error mode=0555
 file path=opt/zfs-tests/tests/functional/fault/setup mode=0555
 file path=opt/zfs-tests/tests/functional/fault/suspend_resume_reexecute \
@@ -2452,12 +2466,16 @@ file path=opt/zfs-tests/tests/functional/fault/suspend_resume_reexecute \
 file path=opt/zfs-tests/tests/functional/fault/write_error_throttle mode=0555
 file path=opt/zfs-tests/tests/functional/fault/write_indirect_read_error \
     mode=0555
+file path=opt/zfs-tests/tests/functional/fault/zfs_create_prop_error mode=0555
 file path=opt/zfs-tests/tests/functional/fault/zil_get_data_error mode=0555
 file path=opt/zfs-tests/tests/functional/fault/zpool_status_-s mode=0555
 dir  path=opt/zfs-tests/tests/functional/features
 dir  path=opt/zfs-tests/tests/functional/features/async_destroy
 file \
     path=opt/zfs-tests/tests/functional/features/async_destroy/async_destroy_001_pos \
+    mode=0555
+file \
+    path=opt/zfs-tests/tests/functional/features/async_destroy/async_destroy_disabled_zil \
     mode=0555
 file path=opt/zfs-tests/tests/functional/features/async_destroy/cleanup \
     mode=0555
@@ -2642,7 +2660,9 @@ file path=opt/zfs-tests/tests/functional/migration/migration_012_pos mode=0555
 file path=opt/zfs-tests/tests/functional/migration/setup mode=0555
 dir  path=opt/zfs-tests/tests/functional/mmap
 file path=opt/zfs-tests/tests/functional/mmap/cleanup mode=0555
+file path=opt/zfs-tests/tests/functional/mmap/mmap_inactive_unmount mode=0555
 file path=opt/zfs-tests/tests/functional/mmap/mmap_read_001_pos mode=0555
+file path=opt/zfs-tests/tests/functional/mmap/mmap_snapshot_sync mode=0555
 file path=opt/zfs-tests/tests/functional/mmap/mmap_write_001_pos mode=0555
 file path=opt/zfs-tests/tests/functional/mmap/setup mode=0555
 dir  path=opt/zfs-tests/tests/functional/mmp
@@ -2881,6 +2901,11 @@ file path=opt/zfs-tests/tests/functional/removal/removal_remap_deadlists \
 file path=opt/zfs-tests/tests/functional/removal/removal_reservation mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_resume_export mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_sanity mode=0555
+file path=opt/zfs-tests/tests/functional/removal/removal_scrub_after_replace \
+    mode=0555
+file path=opt/zfs-tests/tests/functional/removal/removal_spare_damage mode=0555
+file path=opt/zfs-tests/tests/functional/removal/removal_split_resilver \
+    mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_with_add mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_with_create_fs \
     mode=0555
@@ -2894,8 +2919,11 @@ file path=opt/zfs-tests/tests/functional/removal/removal_with_send mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_with_send_recv \
     mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_with_snapshot mode=0555
+file path=opt/zfs-tests/tests/functional/removal/removal_with_split_damage \
+    mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_with_write mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_with_zdb mode=0555
+file path=opt/zfs-tests/tests/functional/removal/remove_attach_mirror mode=0555
 file path=opt/zfs-tests/tests/functional/removal/remove_expanded mode=0555
 file path=opt/zfs-tests/tests/functional/removal/remove_mirror mode=0555
 file path=opt/zfs-tests/tests/functional/removal/remove_mirror_sanity mode=0555
@@ -2913,6 +2941,8 @@ file path=opt/zfs-tests/tests/functional/replacement/replacement_001_pos \
 file path=opt/zfs-tests/tests/functional/replacement/replacement_002_pos \
     mode=0555
 file path=opt/zfs-tests/tests/functional/replacement/replacement_003_pos \
+    mode=0555
+file path=opt/zfs-tests/tests/functional/replacement/scrub_after_replace \
     mode=0555
 file path=opt/zfs-tests/tests/functional/replacement/setup mode=0555
 dir  path=opt/zfs-tests/tests/functional/reservation
@@ -2967,6 +2997,7 @@ file path=opt/zfs-tests/tests/functional/reservation/setup mode=0555
 dir  path=opt/zfs-tests/tests/functional/resilver
 file path=opt/zfs-tests/tests/functional/resilver/cleanup mode=0555
 file path=opt/zfs-tests/tests/functional/resilver/resilver.cfg mode=0444
+file path=opt/zfs-tests/tests/functional/resilver/resilver_dedup_free mode=0555
 file path=opt/zfs-tests/tests/functional/resilver/resilver_restart_001 mode=0555
 file path=opt/zfs-tests/tests/functional/resilver/resilver_restart_002 mode=0555
 file path=opt/zfs-tests/tests/functional/resilver/setup mode=0555
@@ -3074,6 +3105,7 @@ file path=opt/zfs-tests/tests/functional/slog/slog_013_pos mode=0555
 file path=opt/zfs-tests/tests/functional/slog/slog_014_pos mode=0555
 file path=opt/zfs-tests/tests/functional/slog/slog_015_neg mode=0555
 file path=opt/zfs-tests/tests/functional/slog/slog_lwb_write_error mode=0555
+file path=opt/zfs-tests/tests/functional/slog/slog_offline_keep_first mode=0555
 file path=opt/zfs-tests/tests/functional/slog/slog_record_pad mode=0555
 file path=opt/zfs-tests/tests/functional/slog/slog_replay_fs_001 mode=0555
 file path=opt/zfs-tests/tests/functional/slog/slog_replay_fs_002 mode=0555
@@ -3147,6 +3179,7 @@ file path=opt/zfs-tests/tests/functional/trim/trim.cfg mode=0444
 file path=opt/zfs-tests/tests/functional/trim/trim.kshlib mode=0444
 file path=opt/zfs-tests/tests/functional/trim/trim_config mode=0555
 file path=opt/zfs-tests/tests/functional/trim/trim_integrity mode=0555
+file path=opt/zfs-tests/tests/functional/trim/trim_ioctl_sync mode=0555
 dir  path=opt/zfs-tests/tests/functional/truncate
 file path=opt/zfs-tests/tests/functional/truncate/cleanup mode=0555
 file path=opt/zfs-tests/tests/functional/truncate/setup mode=0555

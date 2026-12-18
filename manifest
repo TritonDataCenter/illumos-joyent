@@ -2984,7 +2984,7 @@ f usr/bin/pax 0555 root bin
 s usr/bin/pcat=unpack
 h usr/bin/pcred=usr/lib/isaexec
 h usr/bin/penv=usr/lib/isaexec
-s usr/bin/perl=/opt/local/bin/perl
+h usr/bin/perl=usr/lib/altexec
 h usr/bin/pfbash=usr/bin/pfexec
 h usr/bin/pfcsh=usr/bin/pfexec
 f usr/bin/pfexec 0555 root bin
@@ -5962,7 +5962,6 @@ f usr/lib/devfsadm/linkmod/SUNW_smp_link.so 0755 root sys
 f usr/lib/devfsadm/linkmod/SUNW_tape_link.so 0755 root sys
 f usr/lib/devfsadm/linkmod/SUNW_usb_link.so 0755 root sys
 f usr/lib/devfsadm/linkmod/SUNW_vscan_link.so 0755 root sys
-f usr/lib/devfsadm/linkmod/SUNW_xen_link.so 0755 root sys
 f usr/lib/devfsadm/linkmod/SUNW_zfs_link.so 0755 root sys
 f usr/lib/devfsadm/linkmod/SUNW_zut_link.so 0755 root sys
 f usr/lib/diff3prog 0555 root bin
@@ -10366,7 +10365,6 @@ f usr/lib/mdb/kvm/amd64/krtld.so 0555 root sys
 f usr/lib/mdb/kvm/amd64/lofs.so 0555 root sys
 f usr/lib/mdb/kvm/amd64/logindmux.so 0555 root sys
 f usr/lib/mdb/kvm/amd64/mac.so 0555 root sys
-f usr/lib/mdb/kvm/amd64/mdb_kb.so 0555 root sys
 f usr/lib/mdb/kvm/amd64/mdb_ks.so 0555 root sys
 f usr/lib/mdb/kvm/amd64/mm.so 0555 root sys
 f usr/lib/mdb/kvm/amd64/mpt.so 0555 root sys
@@ -14404,6 +14402,7 @@ s usr/share/man/man3c/ucred_getruid.3c=ucred.3c
 s usr/share/man/man3c/ucred_getsgid.3c=ucred.3c
 s usr/share/man/man3c/ucred_getsuid.3c=ucred.3c
 s usr/share/man/man3c/ucred_getzoneid.3c=ucred.3c
+s usr/share/man/man3c/ucred_iskernel.3c=ucred.3c
 s usr/share/man/man3c/ucred_size.3c=ucred.3c
 s usr/share/man/man3c/ulckpwdf.3c=lckpwdf.3c
 s usr/share/man/man3c/ulltostr.3c=strtol.3c
@@ -20624,6 +20623,7 @@ f usr/share/man/man9f/bioreset.9f 0444 root bin
 f usr/share/man/man9f/biosize.9f 0444 root bin
 f usr/share/man/man9f/biowait.9f 0444 root bin
 f usr/share/man/man9f/bitdel64.9f 0444 root bin
+f usr/share/man/man9f/bitins64.9f 0444 root bin
 s usr/share/man/man9f/bitset16.9f=bitset64.9f
 s usr/share/man/man9f/bitset32.9f=bitset64.9f
 f usr/share/man/man9f/bitset64.9f 0444 root bin

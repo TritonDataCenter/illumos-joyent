@@ -24,6 +24,7 @@
  * Use is subject to license terms.
  * Copyright 2018 Joyent, Inc.
  * Copyright 2024 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/systm.h>
@@ -34,6 +35,9 @@
 #include <sys/stat.h>
 #include <sys/inttypes.h>
 #include <sys/mutex.h>
+#include <sys/proc.h>
+#include <sys/session.h>
+#include <sys/sunddi.h>
 
 #include <sys/lx_types.h>
 #include <sys/lx_fcntl.h>
@@ -53,8 +57,16 @@ ltos_open_flags(int input)
 {
 	int flags;
 
-	if (input & LX_O_PATH)
+	/*
+	 * An O_PATH open on Linux never opens the underlying device, so it can
+	 * never acquire a controlling terminal. We emulate O_PATH with a real
+	 * (read-only) open, so make sure that it does not either; e.g. systemd
+	 * (pid 1) opens the console with O_PATH to chown it.
+	 */
+	if (input & LX_O_PATH) {
 		input &= (LX_O_DIRECTORY | LX_O_NOFOLLOW | LX_O_CLOEXEC);
+		input |= LX_O_NOCTTY;
+	}
 
 	/*
 	 * The illumos O_ACCMODE also includes O_SEARCH|O_EXEC
@@ -159,6 +171,86 @@ lx_open_postprocess(int fd, int fmode)
 	return (error);
 }
 
+/*
+ * On Linux, opening /dev/console never makes it the controlling terminal
+ * (see tty_open()), whereas on illumos a session leader without a controlling
+ * terminal acquires any tty it opens without O_NOCTTY. systemd (pid 1) opens
+ * /dev/console from time to time; if it became pid 1's controlling terminal,
+ * nothing else (e.g. agetty via TIOCSCTTY) could acquire it until reboot.
+ *
+ * Return B_TRUE if this open would make the zone console our controlling
+ * terminal. To keep the common path cheap, only session leaders without a
+ * controlling terminal look up the path.
+ */
+static major_t lx_zcons_major = DDI_MAJOR_T_NONE;
+
+/*
+ * Return B_TRUE if the vnode is the zone console.
+ */
+boolean_t
+lx_vp_is_console(vnode_t *vp)
+{
+	if (vp->v_type != VCHR)
+		return (B_FALSE);
+
+	if (lx_zcons_major == DDI_MAJOR_T_NONE)
+		lx_zcons_major = ddi_name_to_major("zcons");
+	if (lx_zcons_major == DDI_MAJOR_T_NONE)
+		return (B_FALSE);
+
+	return (getmajor(vp->v_rdev) == lx_zcons_major);
+}
+
+static boolean_t
+lx_open_acquires_console(int atfd, char *path)
+{
+	proc_t *p = curproc;
+	sess_t *sp;
+	boolean_t can_acquire;
+	boolean_t rv;
+	vnode_t *vp;
+
+	mutex_enter(&p->p_splock);
+	sp = p->p_sessp;
+	can_acquire = (sp->s_sidp == p->p_pidp && sp->s_vp == NULL);
+	mutex_exit(&p->p_splock);
+
+	if (!can_acquire)
+		return (B_FALSE);
+
+	if (lx_vp_at(atfd, path, &vp, 0) != 0)
+		return (B_FALSE);
+
+	rv = lx_vp_is_console(vp);
+
+	VN_RELE(vp);
+	return (rv);
+}
+
+/*
+ * In an lx zone /dev/kmsg is a symlink to the console, so that messages
+ * written to the kernel log end up on the console.  Reading it, though,
+ * reads console input: systemd-journald keeps /dev/kmsg open for reading
+ * and stole keystrokes from whoever was logged in on the console.
+ *
+ * Make /dev/kmsg behave like it did on Linux before 3.5: it can be opened
+ * for reading, but the descriptor is write-only and read(2) fails with
+ * EINVAL (see lx_read()).  journald handles EINVAL by never reading
+ * /dev/kmsg again.
+ */
+#define	LX_DEV_KMSG	"/dev/kmsg"
+
+static boolean_t
+lx_open_is_kmsg(char *path)
+{
+	char buf[sizeof (LX_DEV_KMSG) + 1];
+
+	if (copyinstr(path, buf, sizeof (buf), NULL) != 0)
+		return (B_FALSE);
+
+	return (strcmp(buf, LX_DEV_KMSG) == 0);
+}
+
 long
 lx_openat(int atfd, char *path, int fmode, int cmode)
 {
@@ -169,6 +261,16 @@ lx_openat(int atfd, char *path, int fmode, int cmode)
 		atfd = AT_FDCWD;
 
 	flags = ltos_open_flags(fmode);
+
+	if ((fmode & (LX_O_NOCTTY | LX_O_PATH)) == 0 &&
+	    lx_open_acquires_console(atfd, path)) {
+		flags |= O_NOCTTY;
+	}
+
+	if ((fmode & LX_O_PATH) == 0 &&
+	    (fmode & LX_O_ACCMODE) != LX_O_WRONLY && lx_open_is_kmsg(path)) {
+		flags = (flags & ~(O_RDONLY | O_WRONLY | O_RDWR)) | O_WRONLY;
+	}
 
 	if ((fmode & (LX_O_NOFOLLOW|LX_O_PATH|__FLXPATH)) ==
 	    (LX_O_NOFOLLOW|LX_O_PATH|__FLXPATH)) {

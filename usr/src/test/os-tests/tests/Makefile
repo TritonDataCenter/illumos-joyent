@@ -13,7 +13,7 @@
 # Copyright (c) 2012, 2016 by Delphix. All rights reserved.
 # Copyright 2020 Joyent, Inc.
 # Copyright 2021 Tintri by DDN, Inc. All rights reserved.
-# Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
+# Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2026 Oxide Computer Company
 #
 
@@ -70,8 +70,10 @@ SUBDIRS =       \
 PROGS = \
 	clock_gettime \
 	close_range \
+	door_kernel_only \
 	eventfd \
 	fifo-tvnsec \
+	lwp_mutex_wakeup \
 	odirectory \
 	OS-6097 \
 	ucontext \
@@ -103,6 +105,9 @@ close_range.64 :=	CSTD = $(CSTD_GNU17)
 
 fifo-tvnsec.32 :=	CSTD = $(CSTD_GNU99)
 fifo-tvnsec.64 :=	CSTD = $(CSTD_GNU99)
+
+lwp_mutex_wakeup.32 :=	CSTD = $(CSTD_GNU17)
+lwp_mutex_wakeup.64 :=	CSTD = $(CSTD_GNU17)
 
 ucontext.32 :=		SMOFF += unreachable
 ucontext.64 :=		SMOFF += unreachable

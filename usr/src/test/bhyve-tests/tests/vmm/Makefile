@@ -27,6 +27,7 @@ PROG =	mem_partial \
 	self_destruct \
 	drv_hold \
 	cpuid_ioctl \
+	cpuid_legacy_topology \
 	cpuset_size \
 	default_capabs \
 	datarw_constraints \
@@ -37,7 +38,8 @@ PROG =	mem_partial \
 	time_data \
 	maxcpu \
 	npt_ops \
-	vcpu_alloc
+	vcpu_alloc \
+	vlapic_x2apic_state
 
 COMMON_OBJS =	common.o
 CLEAN_OBJS =	$(PROG:%=%.o)

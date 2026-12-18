@@ -24,6 +24,8 @@
  * Use is subject to license terms.
  * Copyright 2018 Joyent, Inc.
  * Copyright 2019 Western Digital Corporation
+ * Copyright 2026 Oxide Computer Company
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 /*
  * Copyright (c) 2009-2010, Intel Corporation.
@@ -538,71 +540,9 @@ AcpiOsFree(void *Memory)
 	kmem_free(tmp_ptr, size);
 }
 
-static int napics_found;	/* number of ioapic addresses in array */
-static ACPI_PHYSICAL_ADDRESS ioapic_paddr[MAX_IO_APIC];
-static ACPI_TABLE_MADT *acpi_mapic_dtp = NULL;
-static void *dummy_ioapicadr;
-
-void
-acpica_find_ioapics(void)
-{
-	int			madt_seen, madt_size;
-	ACPI_SUBTABLE_HEADER		*ap;
-	ACPI_MADT_IO_APIC		*mia;
-
-	if (acpi_mapic_dtp != NULL)
-		return;	/* already parsed table */
-	if (AcpiGetTable(ACPI_SIG_MADT, 1,
-	    (ACPI_TABLE_HEADER **) &acpi_mapic_dtp) != AE_OK)
-		return;
-
-	napics_found = 0;
-
-	/*
-	 * Search the MADT for ioapics
-	 */
-	ap = (ACPI_SUBTABLE_HEADER *) (acpi_mapic_dtp + 1);
-	madt_size = acpi_mapic_dtp->Header.Length;
-	madt_seen = sizeof (*acpi_mapic_dtp);
-
-	while (madt_seen < madt_size) {
-
-		switch (ap->Type) {
-		case ACPI_MADT_TYPE_IO_APIC:
-			mia = (ACPI_MADT_IO_APIC *) ap;
-			if (napics_found < MAX_IO_APIC) {
-				ioapic_paddr[napics_found++] =
-				    (ACPI_PHYSICAL_ADDRESS)
-				    (mia->Address & PAGEMASK);
-			}
-			break;
-
-		default:
-			break;
-		}
-
-		/* advance to next entry */
-		madt_seen += ap->Length;
-		ap = (ACPI_SUBTABLE_HEADER *)(((char *)ap) + ap->Length);
-	}
-	if (dummy_ioapicadr == NULL)
-		dummy_ioapicadr = kmem_zalloc(PAGESIZE, KM_SLEEP);
-}
-
-
 void *
 AcpiOsMapMemory(ACPI_PHYSICAL_ADDRESS PhysicalAddress, ACPI_SIZE Size)
 {
-	int	i;
-
-	/*
-	 * If the iopaic address table is populated, check if trying
-	 * to access an ioapic.  Instead, return a pointer to a dummy ioapic.
-	 */
-	for (i = 0; i < napics_found; i++) {
-		if ((PhysicalAddress & PAGEMASK) == ioapic_paddr[i])
-			return (dummy_ioapicadr);
-	}
 	/* FUTUREWORK: test PhysicalAddress for > 32 bits */
 	return (psm_map_new((paddr_t)PhysicalAddress,
 	    (size_t)Size, PSM_PROT_WRITE | PSM_PROT_READ));
@@ -611,12 +551,6 @@ AcpiOsMapMemory(ACPI_PHYSICAL_ADDRESS PhysicalAddress, ACPI_SIZE Size)
 void
 AcpiOsUnmapMemory(void *LogicalAddress, ACPI_SIZE Size)
 {
-	/*
-	 * Check if trying to unmap dummy ioapic address.
-	 */
-	if (LogicalAddress == dummy_ioapicadr)
-		return;
-
 	psm_unmap((caddr_t)LogicalAddress, (size_t)Size);
 }
 
@@ -1328,6 +1262,37 @@ acpica_get_busno(ACPI_HANDLE hdl, int *busno)
 }
 
 /*
+ * A PCI or PCIe host bridge doesn't need to use one of the PCI identifiers as
+ * its _HID. A CXL host bridge, for example, has a _HID of ACPI0016 and lists
+ * the PCI identifiers in its _CID. Determine whether a device's compatible IDs
+ * mark it as a host bridge.
+ */
+static boolean_t
+acpica_cid_is_pci_host_bridge(ACPI_HANDLE hdl)
+{
+	ACPI_DEVICE_INFO *adi;
+	boolean_t ret = B_FALSE;
+
+	if (ACPI_FAILURE(AcpiGetObjectInfo(hdl, &adi)))
+		return (B_FALSE);
+
+	if ((adi->Valid & ACPI_VALID_CID) != 0) {
+		for (uint_t i = 0; i < adi->CompatibleIdList.Count; i++) {
+			const char *id = adi->CompatibleIdList.Ids[i].String;
+
+			if (strcmp(id, PCI_ROOT_HID_STRING) == 0 ||
+			    strcmp(id, PCI_EXPRESS_ROOT_HID_STRING) == 0) {
+				ret = B_TRUE;
+				break;
+			}
+		}
+	}
+
+	AcpiOsFree(adi);
+	return (ret);
+}
+
+/*
  * Device tree binding
  */
 static ACPI_STATUS
@@ -1351,8 +1316,9 @@ acpica_find_pcibus_walker(ACPI_HANDLE hdl, UINT32 lvl, void *ctxp, void **rvpp)
 		return (AE_CTRL_DEPTH);
 	}
 
-	if (ACPI_FAILURE(acpica_eval_hid(hdl, "_HID", &hid)) ||
-	    (hid != HID_PCI_BUS && hid != HID_PCI_EXPRESS_BUS)) {
+	if ((ACPI_FAILURE(acpica_eval_hid(hdl, "_HID", &hid)) ||
+	    (hid != HID_PCI_BUS && hid != HID_PCI_EXPRESS_BUS)) &&
+	    !acpica_cid_is_pci_host_bridge(hdl)) {
 		/* Non PCI/PCIe host bridge. */
 		return (AE_OK);
 	}
@@ -1429,8 +1395,9 @@ acpica_query_bbn_walker(ACPI_HANDLE hdl, UINT32 lvl, void *ctxp, void **rvpp)
 		return (AE_CTRL_DEPTH);
 	}
 
-	if (ACPI_FAILURE(acpica_eval_hid(hdl, "_HID", &hid)) ||
-	    (hid != HID_PCI_BUS && hid != HID_PCI_EXPRESS_BUS)) {
+	if ((ACPI_FAILURE(acpica_eval_hid(hdl, "_HID", &hid)) ||
+	    (hid != HID_PCI_BUS && hid != HID_PCI_EXPRESS_BUS)) &&
+	    !acpica_cid_is_pci_host_bridge(hdl)) {
 		/* Non PCI/PCIe host bridge. */
 		return (AE_OK);
 	} else if (ACPI_SUCCESS(acpica_eval_int(hdl, "_BBN", &bbn)) &&

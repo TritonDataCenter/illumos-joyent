@@ -25,9 +25,11 @@
  * Copyright 2019 Joyent, Inc.
  * Copyright 2015 Nexenta Systems, Inc. All rights reserved.
  * Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 EFit Partners
  */
 
 #include <libsysevent.h>
+#include <sys/sysevent/eventdefs.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <errno.h>
@@ -39,6 +41,7 @@
 #include <libintl.h>
 #include <alloca.h>
 #include <ctype.h>
+#include <time.h>
 #include <sys/acl.h>
 #include <sys/stat.h>
 #include <sys/brand.h>
@@ -249,8 +252,6 @@ static int zone_lock_cnt = 0;
 static char zoneadm_lock_held[] = LOCK_ENV_VAR"=1";
 static char zoneadm_lock_not_held[] = LOCK_ENV_VAR"=0";
 
-static void zonecfg_notify_delete(const char *);
-
 char *zonecfg_root = "";
 
 /*
@@ -366,6 +367,30 @@ zonecfg_fini_handle(zone_dochandle_t handle)
 		free(handle);
 }
 
+/*
+ * Post an EC_ZONE configuration-change event (create/sync/delete).  Best
+ * effort only: a consumer that cares about zone configuration is expected
+ * to periodically reconcile against the on-disk state, so a missed or
+ * failed event here is not treated as an error by any caller.
+ */
+static void
+post_zone_config_event(const char *zonename, char *subclass)
+{
+	nvlist_t *nvl;
+	sysevent_id_t eid;
+
+	if (nvlist_alloc(&nvl, NV_UNIQUE_NAME, 0) != 0)
+		return;
+
+	if (nvlist_add_string(nvl, ZONE_CB_NAME, zonename) == 0 &&
+	    nvlist_add_uint64(nvl, ZONE_CB_TIMESTAMP,
+	    (uint64_t)time(NULL)) == 0) {
+		(void) sysevent_post_event(EC_ZONE, subclass, ILLUMOS_VENDOR,
+		    "libzonecfg", nvl, &eid);
+	}
+	nvlist_free(nvl);
+}
+
 static int
 zonecfg_destroy_impl(char *filename)
 {
@@ -435,7 +460,7 @@ zonecfg_destroy(const char *zonename, boolean_t force)
 	 * gone, and with the index file cleaned up, we're done.
 	 */
 	if (err == Z_OK || err == Z_NO_ZONE) {
-		zonecfg_notify_delete(zonename);
+		post_zone_config_event(zonename, ESC_ZONE_CONFIG_DELETE);
 		return (Z_OK);
 	}
 	return (err);
@@ -1373,6 +1398,9 @@ zonecfg_save(zone_dochandle_t handle)
 	if (err != Z_OK)
 		return (err);
 
+	post_zone_config_event(zname, is_new(handle) ?
+	    ESC_ZONE_CONFIG_CREATE : ESC_ZONE_CONFIG_SYNC);
+
 	handle->zone_dh_newzone = B_FALSE;
 
 	if (is_renaming(handle)) {
@@ -1507,56 +1535,6 @@ zonecfg_rm_detached(zone_dochandle_t handle, boolean_t forced)
 		(void) unlink(attached);
 		(void) unlink(detached);
 	}
-}
-
-static void
-zonecfg_notify_conf_change(const char *zname, char *os, char *ns)
-{
-	evchan_t *ze_chan;
-	struct timeval now;
-	uint64_t t;
-	nvlist_t *nvl = NULL;
-
-	if (sysevent_evc_bind(ZONE_EVENT_CHANNEL, &ze_chan, 0) != 0)
-		return;
-
-	/* Current time since Jan 1 1970 but consumers expect NS */
-	(void) gettimeofday(&now, NULL);
-	t = (now.tv_sec * NANOSEC) + (now.tv_usec * 1000);
-
-	if (nvlist_alloc(&nvl, NV_UNIQUE_NAME, KM_SLEEP) == 0 &&
-	    nvlist_add_string(nvl, ZONE_CB_NAME, zname) == 0 &&
-	    nvlist_add_string(nvl, ZONE_CB_NEWSTATE, ns) == 0 &&
-	    nvlist_add_string(nvl, ZONE_CB_OLDSTATE, os) == 0 &&
-	    nvlist_add_int32(nvl, ZONE_CB_ZONEID, -1) == 0 &&
-	    nvlist_add_uint64(nvl, ZONE_CB_TIMESTAMP, t) == 0) {
-		(void) sysevent_evc_publish(ze_chan, ZONE_EVENT_STATUS_CLASS,
-		    ZONE_EVENT_STATUS_SUBCLASS, "sun.com", "zonecfg", nvl,
-		    EVCH_SLEEP);
-	}
-
-	nvlist_free(nvl);
-	(void) sysevent_evc_unbind(ze_chan);
-}
-
-void
-zonecfg_notify_create(zone_dochandle_t handle)
-{
-	char zname[ZONENAME_MAX];
-
-	if (zonecfg_check_handle(handle) != Z_OK)
-		return;
-
-	if (zonecfg_get_name(handle, zname, sizeof (zname)) != Z_OK)
-		return;
-
-	zonecfg_notify_conf_change(zname, "", ZONE_STATE_STR_CONFIGURED);
-}
-
-static void
-zonecfg_notify_delete(const char *zname)
-{
-	zonecfg_notify_conf_change(zname, ZONE_STATE_STR_CONFIGURED, "");
 }
 
 /*
@@ -6342,27 +6320,43 @@ int
 zone_set_state(char *zone, zone_state_t state)
 {
 	struct zoneent ze;
-	int res;
-	zone_state_t oldst = (zone_state_t)-1;
+	zone_state_t old_state;
+	boolean_t have_old_state;
+	int err;
+	nvlist_t *nvl;
+	sysevent_id_t eid;
 
 	if (state != ZONE_STATE_CONFIGURED && state != ZONE_STATE_INSTALLED &&
 	    state != ZONE_STATE_INCOMPLETE)
 		return (Z_INVAL);
 
-	(void) zone_get_state(zone, &oldst);
+	have_old_state = (zone_get_state(zone, &old_state) == Z_OK);
 
 	bzero(&ze, sizeof (ze));
 	(void) strlcpy(ze.zone_name, zone, sizeof (ze.zone_name));
 	ze.zone_state = state;
 	(void) strlcpy(ze.zone_path, "", sizeof (ze.zone_path));
-	res = putzoneent(&ze, PZE_MODIFY);
+	if ((err = putzoneent(&ze, PZE_MODIFY)) != Z_OK)
+		return (err);
 
-	if (res == Z_OK) {
-		zonecfg_notify_conf_change(zone, zone_state_str(oldst),
-		    zone_state_str(state));
+	/*
+	 * Best effort only: see the comment on post_zone_config_event().
+	 */
+	if (nvlist_alloc(&nvl, NV_UNIQUE_NAME, 0) != 0)
+		return (Z_OK);
+
+	if (nvlist_add_string(nvl, ZONE_CB_NAME, zone) == 0 &&
+	    nvlist_add_string(nvl, ZONE_CB_NEWSTATE,
+	    zone_state_str(state)) == 0 &&
+	    (!have_old_state || nvlist_add_string(nvl,
+	    ZONE_CB_OLDSTATE, zone_state_str(old_state)) == 0) &&
+	    nvlist_add_uint64(nvl, ZONE_CB_TIMESTAMP,
+	    (uint64_t)time(NULL)) == 0) {
+		(void) sysevent_post_event(EC_ZONE, ESC_ZONE_STATE_CHANGE,
+		    ILLUMOS_VENDOR, "libzonecfg", nvl, &eid);
 	}
-
-	return (res);
+	nvlist_free(nvl);
+	return (Z_OK);
 }
 
 /*

@@ -139,12 +139,12 @@ struct vcpu {
 	kcondvar_t	vcpu_cv;	/* (o) cpu waiter cv */
 	kcondvar_t	state_cv;	/* (o) IDLE-transition cv */
 	int		hostcpu;	/* (o) vcpu's current host cpu */
-	int		lastloccpu;	/* (o) last host cpu localized to */
+	int		lastloccpu;	/* (i) last host cpu localized to */
 	bool		reqidle;	/* (i) request vcpu to idle */
 	bool		reqconsist;	/* (i) req. vcpu exit when consistent */
 	bool		reqbarrier;	/* (i) request vcpu exit barrier */
 	struct vlapic	*vlapic;	/* (i) APIC device model */
-	enum x2apic_state x2apic_state;	/* (i) APIC mode */
+	enum x2apic_state x2apic_state;	/* (i) legacy cpuid x2APIC support */
 	uint64_t	exit_intinfo;	/* (i) events pending at VM exit */
 	uint64_t	exc_pending;	/* (i) exception pending */
 	bool		nmi_pending;	/* (i) NMI pending */
@@ -433,6 +433,14 @@ vcpu_init(struct vcpu *vcpu, bool create)
 	vcpu->cookie = VMVCPUINIT(vm->cookie, vcpu);
 	vcpu->vlapic = VLAPIC_INIT(vcpu->cookie);
 	(void) vm_set_x2apic_state(vcpu, X2APIC_DISABLED);
+
+	/*
+	 * Following a reinit, the vcpu may return to its previous lastloccpu,
+	 * but it is important to reset the state here for proper resource
+	 * localization.
+	 */
+	vcpu->lastloccpu = NOCPU;
+
 	vcpu->reqidle = false;
 	vcpu->reqconsist = false;
 	vcpu->reqbarrier = false;
@@ -462,7 +470,6 @@ vcpu_alloc(struct vm *vm, int vcpuid)
 	vcpu->vcpuid = vcpuid;
 	vcpu->state = VCPU_IDLE;
 	vcpu->hostcpu = NOCPU;
-	vcpu->lastloccpu = NOCPU;
 	vcpu->vmclient = vmspace_client_alloc(vm->vmspace);
 	vcpu->guestfpu = hma_fpu_alloc(KM_SLEEP);
 	vcpu->stats = vmm_stat_alloc();
@@ -3165,7 +3172,7 @@ vcpu_arch_reset(struct vcpu *vcpu, bool init_only)
 	VERIFY0(vm_set_seg_desc(vcpu, VM_REG_GUEST_TR, &desc));
 	VERIFY0(vm_set_register(vcpu, VM_REG_GUEST_TR, 0));
 
-	vlapic_reset(vm_lapic(vcpu));
+	vlapic_reset(vm_lapic(vcpu), init_only);
 
 	VERIFY0(vm_set_register(vcpu, VM_REG_GUEST_INTR_SHADOW, 0));
 
@@ -3546,8 +3553,6 @@ vm_set_x2apic_state(struct vcpu *vcpu, enum x2apic_state state)
 		return (EINVAL);
 
 	vcpu->x2apic_state = state;
-
-	vlapic_set_x2apic_state(vcpu, state);
 
 	return (0);
 }

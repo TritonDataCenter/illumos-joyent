@@ -29,6 +29,10 @@
  */
 
 /*
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
+ */
+
+/*
  * Accelerated GHASH implementation with Intel PCLMULQDQ-NI
  * instructions.  This file contains an accelerated
  * Galois Field Multiplication implementation.
@@ -100,24 +104,6 @@ gcm_mul_pclmulqdq(uint64_t *x_in, uint64_t *y, uint64_t *res) {
 
 #ifdef _KERNEL
 	/*
-	 * Note: the CLTS macro clobbers P2 (%rsi) under i86xpv.  That is,
-	 * it calls HYPERVISOR_fpu_taskswitch() which modifies %rsi when it
-	 * uses it to pass P2 to syscall.
-	 * This also occurs with the STTS macro, but we don't care if
-	 * P2 (%rsi) is modified just before function exit.
-	 * The CLTS and STTS macros push and pop P1 (%rdi) already.
-	 */
-#ifdef __xpv
-#define	PROTECTED_CLTS \
-	push	%rsi; \
-	CLTS; \
-	pop	%rsi
-#else
-#define	PROTECTED_CLTS \
-	CLTS
-#endif	/* __xpv */
-
-	/*
 	 * If CR0_TS is not set, align stack (with push %rbp) and push
 	 * %xmm0 - %xmm10 on stack, otherwise clear CR0_TS
 	 */
@@ -142,7 +128,7 @@ gcm_mul_pclmulqdq(uint64_t *x_in, uint64_t *y, uint64_t *res) {
 	movaps	%xmm10, (%rsp); \
 	jmp	2f; \
 1: \
-	PROTECTED_CLTS; \
+	CLTS; \
 2:
 
 
@@ -173,7 +159,6 @@ gcm_mul_pclmulqdq(uint64_t *x_in, uint64_t *y, uint64_t *res) {
 
 
 #else
-#define	PROTECTED_CLTS
 #define	CLEAR_TS_OR_PUSH_XMM_REGISTERS(tmpreg)
 #define	SET_TS_OR_POP_XMM_REGISTERS(tmpreg)
 #endif	/* _KERNEL */

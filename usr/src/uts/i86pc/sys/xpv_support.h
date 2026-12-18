@@ -24,6 +24,10 @@
  * Use is subject to license terms.
  */
 
+/*
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
+ */
+
 #ifndef _SYS_XPV_SUPPORT_H
 #define	_SYS_XPV_SUPPORT_H
 
@@ -66,15 +70,6 @@ extern int xen_xlate_errcode(int error);
 extern void *xen_alloc_pages(pgcnt_t cnt);
 extern void kbm_map_ma(maddr_t ma, uintptr_t va, uint_t level);
 
-/*
- * Stub functions to allow the FE drivers to build without littering them
- * with #ifdefs
- */
-extern void balloon_drv_added(int64_t);
-extern long balloon_free_pages(uint_t, mfn_t *, caddr_t, pfn_t *);
-extern void xen_release_pfn(pfn_t);
-extern void reassign_pfn(pfn_t, mfn_t);
-
 extern shared_info_t *HYPERVISOR_shared_info;
 extern pfn_t xen_shared_info_frame;
 
@@ -91,8 +86,6 @@ extern pfn_t xen_shared_info_frame;
 #define	XPVF_TLB_FLUSH		5	/* boolean (tlb flush call present) */
 
 extern int xpv_feature(int);
-
-#define	IN_XPV_PANIC()	(__lintzero)
 
 #ifdef __cplusplus
 }

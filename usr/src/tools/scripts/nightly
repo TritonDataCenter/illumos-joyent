@@ -823,9 +823,8 @@ if [ -z "$MAILTO" -o "$MAILTO" = "nobody" ]; then
 	export MAILTO
 fi
 
-PATH="$OPTHOME/onbld/bin:$OPTHOME/onbld/bin/${MACH}:/usr/ccs/bin"
-PATH="$PATH:$OPTHOME/SUNWspro/bin:/usr/bin:/usr/sbin:/usr/ucb"
-PATH="$PATH:/usr/openwin/bin:/usr/sfw/bin:/opt/sfw/bin:."
+PATH="$OPTHOME/onbld/bin:$OPTHOME/onbld/bin/${MACH}"
+PATH="$PATH:/usr/bin:/usr/sbin:/opt/local/bin:."
 export PATH
 
 # roots of source trees, both relative to $SRC and absolute.
@@ -2130,6 +2129,19 @@ if [ "$w_FLAG" = "y" -a "$build_ok" = "y" ]; then
 	if [[ "$MULTI_PROTO" == yes && "$F_FLAG" == n ]]; then
 		do_wsdiff non-DEBUG $ROOT-nd.prev $ROOT-nd
 	fi
+fi
+
+if [ "$SCM_TYPE" == git ]; then
+	echo "\n==== Check git status ====\n" | tee -a $LOGFILE \
+		>>$mail_msg_file
+
+	if validate_gitignore 2>&1 >$TMPDIR/validate.out; then
+		:
+	else
+		build_extras_ok=n
+	fi
+	cat $TMPDIR/validate.out >> $mail_msg_file
+	cat $TMPDIR/validate.out >> $LOGFILE
 fi
 
 END_DATE=`date`

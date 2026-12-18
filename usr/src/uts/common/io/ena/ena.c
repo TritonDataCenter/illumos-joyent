@@ -1361,6 +1361,38 @@ ena_map_llq_mem_bar(ena_t *ena)
 	return (true);
 }
 
+static bool
+ena_set_llq(ena_t *ena)
+{
+	enahw_cmd_desc_t cmd;
+	enahw_resp_desc_t resp;
+	enahw_feat_llq_t *llq_cmd =
+	    &cmd.ecd_cmd.ecd_set_feat.ecsf_feat.ecsf_llq;
+	int ret;
+
+	bzero(&cmd, sizeof (cmd));
+	llq_cmd->efllq_header_location_ctrl_enabled =
+	    ena->ena_llq_header_location;
+	llq_cmd->efllq_entry_size_ctrl_enabled = ena->ena_llq_entry_size;
+	llq_cmd->efllq_desc_num_before_header_enabled =
+	    ena->ena_llq_num_descs_before_header;
+	llq_cmd->efllq_descs_stride_ctrl_enabled = ena->ena_llq_stride_ctrl;
+	llq_cmd->efllq_accel_mode.eam_set.eams_enabled_flags =
+	    ENAHW_LLQ_ACCEL_MODE_DISABLE_META_CACHING |
+	    (ena->ena_llq_limit_tx_burst ?
+	    ENAHW_LLQ_ACCEL_MODE_LIMIT_TX_BURST : 0);
+
+	bzero(&resp, sizeof (resp));
+	ret = ena_set_feature(ena, &cmd, &resp, ENAHW_FEAT_LLQ,
+	    ENAHW_FEAT_LLQ_VER);
+	if (ret != 0) {
+		ena_err(ena, "failed to set LLQ feature: %d", ret);
+		return (false);
+	}
+
+	return (true);
+}
+
 /*
  * Negotiate LLQ parameters with the device and send SET_FEATURE to
  * configure it. If the device does not advertise LLQ support we
@@ -1375,8 +1407,6 @@ ena_configure_llq(ena_t *ena)
 {
 	enahw_resp_desc_t resp;
 	enahw_feat_llq_t *llq_feat;
-	enahw_cmd_desc_t cmd;
-	enahw_feat_llq_t *llq_cmd;
 	enahw_llq_accel_mode_get_t accel_get;
 	uint16_t supported;
 	int ret;
@@ -1486,10 +1516,10 @@ ena_configure_llq(ena_t *ena)
 
 	/* Check for accelerated LLQ mode support */
 	accel_get = llq_feat->efllq_accel_mode.eam_get;
-	const bool limit_tx_burst = (accel_get.eamg_supported_flags &
-	    ENAHW_LLQ_ACCEL_MODE_LIMIT_TX_BURST);
+	ena->ena_llq_limit_tx_burst = (accel_get.eamg_supported_flags &
+	    ENAHW_LLQ_ACCEL_MODE_LIMIT_TX_BURST) != 0;
 
-	if (limit_tx_burst) {
+	if (ena->ena_llq_limit_tx_burst) {
 		ena->ena_llq_max_tx_burst_size =
 		    accel_get.eamg_max_tx_burst_size;
 	}
@@ -1521,27 +1551,8 @@ ena_configure_llq(ena_t *ena)
 		}
 	}
 
-	/* Send the LLQ configuration request */
-	bzero(&cmd, sizeof (cmd));
-	llq_cmd = &cmd.ecd_cmd.ecd_set_feat.ecsf_feat.ecsf_llq;
-
-	llq_cmd->efllq_header_location_ctrl_enabled =
-	    ena->ena_llq_header_location;
-	llq_cmd->efllq_entry_size_ctrl_enabled = ena->ena_llq_entry_size;
-	llq_cmd->efllq_desc_num_before_header_enabled =
-	    ena->ena_llq_num_descs_before_header;
-	llq_cmd->efllq_descs_stride_ctrl_enabled = ena->ena_llq_stride_ctrl;
-	llq_cmd->efllq_accel_mode.eam_set.eams_enabled_flags =
-	    ENAHW_LLQ_ACCEL_MODE_DISABLE_META_CACHING |
-	    (limit_tx_burst ? ENAHW_LLQ_ACCEL_MODE_LIMIT_TX_BURST : 0);
-
-	bzero(&resp, sizeof (resp));
-	ret = ena_set_feature(ena, &cmd, &resp, ENAHW_FEAT_LLQ,
-	    ENAHW_FEAT_LLQ_VER);
-	if (ret != 0) {
-		ena_err(ena, "failed to set LLQ feature: %d", ret);
+	if (!ena_set_llq(ena))
 		return (false);
-	}
 
 	if (!ena_map_llq_mem_bar(ena))
 		return (false);
@@ -2025,9 +2036,6 @@ ena_cleanup_txqs(ena_t *ena, bool resetting)
  *
  * The existing DMA memory regions for the admin queue, async event queue and
  * host information are preserved but have their contents zeroed.
- * Experimentation has shown that the device hangs onto old async event queue
- * addresses, even through a reset, with surprising results if the addresses
- * happen to change.
  *
  * We clean up all of the Tx and Rx ring descriptors and the TCBs but leave the
  * allocated memory for the ring data and mutexes intact. Pointers to this
@@ -2092,8 +2100,20 @@ ena_reset(ena_t *ena, const enahw_reset_reason_t reason)
 
 	ena_release_all_cmd_ctx(ena);
 
-	if (!ena_admin_cq_init(ena) || !ena_admin_sq_init(ena)) {
+	if (!ena_admin_sq_init(ena) || !ena_admin_cq_init(ena)) {
 		ena_err(ena, "reset: failed to program admin queues");
+		goto out;
+	}
+
+	/*
+	 * As in ena_attach_device_init(), the AENQ registers must be
+	 * programmed along with those of the admin queues, before the first
+	 * admin command is submitted. A device which sees a command first
+	 * reports that it supports no AENQ groups, doesn't send keepalives and
+	 * ends up with its fatal error status bit set.
+	 */
+	if (!ena_aenq_init(ena)) {
+		ena_err(ena, "reset: failed to program aenq");
 		goto out;
 	}
 
@@ -2102,7 +2122,13 @@ ena_reset(ena_t *ena, const enahw_reset_reason_t reason)
 		goto out;
 	}
 
-	if (!ena_aenq_init(ena) || !ena_aenq_configure(ena)) {
+	if (!ena_disable_hw_timestamp(ena) ||
+	    (ena->ena_llq_enabled && !ena_set_llq(ena))) {
+		ena_err(ena, "reset: failed to restore device features");
+		goto out;
+	}
+
+	if (!ena_aenq_configure(ena)) {
 		ena_err(ena, "reset: failed to configure aenq");
 		goto out;
 	}

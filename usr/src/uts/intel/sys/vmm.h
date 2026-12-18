@@ -147,11 +147,10 @@ enum x2apic_state {
 #ifdef _KERNEL
 /*
  * The greatest number of vCPUs that a VM may have. A vCPU is addressed by its
- * vcpuid as an APIC ID so, until guests can use x2APIC, this must stay below
- * the xAPIC broadcast ID of 0xff. The limit applied to each VM is vmm_maxcpus,
- * see vmm.c.
+ * vcpuid as an APIC ID so x2APIC is required for more than 254 vCPUs.
+ * The limit applied to each VM is vmm_maxcpus, see vmm.c.
  */
-#define	VM_MAXCPU	254
+#define	VM_MAXCPU	512
 #endif
 
 /*
@@ -458,7 +457,7 @@ struct vcpu_cpuid_entry {
 /* Use index (ecx) input value when matching entry */
 #define	VCE_FLAG_MATCH_INDEX		(1 << 0)
 
-/* All valid flacts for vcpu_cpuid_entry`vce_flags */
+/* All valid flags for vcpu_cpuid_entry`vce_flags */
 #define	VCE_FLAGS_VALID		VCE_FLAG_MATCH_INDEX
 
 /*
@@ -472,11 +471,12 @@ struct vcpu_cpuid_entry {
 /*
  * Emulate Intel-style fallback behavior (emit highest "standard" entry) if the
  * queried function/index do not match.  If not set, emulate AMD-style, where
- * all zeroes are returned in such cases.
+ * all zeroes are returned in such cases.  If set, but there are no "standard"
+ * entries, all zeroes are likewise returned.
  */
 #define	VCC_FLAG_INTEL_FALLBACK		(1 << 1)
 
-/* All valid flacts for vm_vcpu_cpuid_config`vvcc_flags */
+/* All valid flags for vm_vcpu_cpuid_config`vvcc_flags */
 #define	VCC_FLAGS_VALID		\
 	(VCC_FLAG_LEGACY_HANDLING | VCC_FLAG_INTEL_FALLBACK)
 

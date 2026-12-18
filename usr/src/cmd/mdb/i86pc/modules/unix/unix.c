@@ -20,7 +20,7 @@
  */
 /*
  * Copyright (c) 1999, 2010, Oracle and/or its affiliates. All rights reserved.
- * Copyright 2018 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  * Copyright 2019 Joyent, Inc.
  * Copyright 2026 Oxide Computer Co.
  */
@@ -439,7 +439,6 @@ static struct {
 	{ TT_SYSC64, "sc64", ttrace_syscall },
 	{ TT_INTERRUPT, "intr", ttrace_interrupt },
 	{ TT_TRAP, "trap", ttrace_trap },
-	{ TT_EVENT, "evnt", ttrace_trap },
 	{ 0, NULL, NULL }
 };
 
@@ -1093,5 +1092,4 @@ _mdb_init(void)
 void
 _mdb_fini(void)
 {
-	free_mmu();
 }

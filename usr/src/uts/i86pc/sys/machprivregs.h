@@ -24,6 +24,7 @@
  * Use is subject to license terms.
  *
  * Copyright 2019 Joyent, Inc.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 #ifndef	_SYS_MACHPRIVREGS_H
@@ -37,8 +38,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-#define	ASSERT_UPCALL_MASK_IS_SET		/* empty */
 
 /*
  * CLI and STI
@@ -95,10 +94,6 @@ extern "C" {
 #define	IRET	iret
 
 #endif	/* __i386 */
-
-#define	XPV_TRAP_POP	/* empty */
-#define	XPV_TRAP_PUSH	/* empty */
-#define	CLEAN_CS	/* empty */
 
 
 /*

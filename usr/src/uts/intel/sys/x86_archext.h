@@ -32,8 +32,9 @@
  * Copyright 2012 Hans Rosenfeld <rosenfeld@grumpf.hope-2000.org>
  * Copyright 2014 Josef 'Jeff' Sipek <jeffpc@josefsipek.net>
  * Copyright 2018 Nexenta Systems, Inc.
- * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  * Copyright 2024 MNX Cloud, Inc.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 #ifndef _SYS_X86_ARCHEXT_H
@@ -523,14 +524,12 @@ extern "C" {
 #define	REG_APIC_BASE_MSR	0x1b
 #define	REG_X2APIC_BASE_MSR	0x800	/* The MSR address offset of x2APIC */
 
-#if !defined(__xpv)
 /*
  * AMD C1E
  */
 #define	MSR_AMD_INT_PENDING_CMP_HALT	0xC0010055
 #define	AMD_ACTONCMPHALT_SHIFT	27
 #define	AMD_ACTONCMPHALT_MASK	3
-#endif
 
 #define	MSR_DEBUGCTL		0x1d9
 
@@ -715,6 +714,15 @@ extern "C" {
 #define	MSR_IA32_TSX_CTRL		0x122
 #define	IA32_TSX_CTRL_RTM_DISABLE	0x01
 #define	IA32_TSX_CTRL_CPUID_CLEAR	0x02
+
+/*
+ * MSRs for the hardware coordination feedback mechanism (the effective
+ * frequency interface), defined by both Intel and AMD. Their presence is
+ * indicated by CPUID leaf 6, ECX[0] (CPUID_INTC_ECX_MAPERF /
+ * X86FSET_EFF_FREQ_IF).
+ */
+#define	MSR_MPERF			0xe7
+#define	MSR_APERF			0xe8
 
 /*
  * Intel Thermal MSRs
@@ -1002,6 +1010,7 @@ extern "C" {
 #define	X86FSET_PBRSB_NO	111
 #define	X86FSET_BHI_NO		112
 #define	X86FSET_BHI_CTRL	113
+#define	X86FSET_EFF_FREQ_IF	114
 
 /*
  * Intel Deep C-State invariant TSC in leaf 0x80000007.
@@ -1707,7 +1716,7 @@ typedef enum x86_uarchrev {
 
 #if defined(_KERNEL) || defined(_KMEMUSER)
 
-#define	NUM_X86_FEATURES	114
+#define	NUM_X86_FEATURES	115
 extern uchar_t x86_featureset[];
 
 extern void free_x86_featureset(void *featureset);
@@ -1841,7 +1850,6 @@ extern void cpuid_post_ucodeadm(void);
 extern void cpuid_get_addrsize(struct cpu *, uint_t *, uint_t *);
 extern uint_t cpuid_get_dtlb_nent(struct cpu *, size_t);
 
-#if !defined(__xpv)
 extern uint32_t *cpuid_mwait_alloc(struct cpu *);
 extern void cpuid_mwait_free(struct cpu *);
 extern int cpuid_deep_cstates_supported(void);
@@ -1849,7 +1857,6 @@ extern int cpuid_arat_supported(void);
 extern int cpuid_iepb_supported(struct cpu *);
 extern int cpuid_deadline_tsc_supported(void);
 extern void vmware_port(int, uint32_t *);
-#endif
 
 extern x86_processor_family_t chiprev_family(const x86_chiprev_t);
 extern boolean_t chiprev_matches(const x86_chiprev_t, const x86_chiprev_t);
@@ -1900,7 +1907,6 @@ extern void ucode_apply(struct cpu *);
 extern void ucode_finish(struct cpu *);
 extern void ucode_cleanup();
 
-#if !defined(__xpv)
 extern	char _tsc_mfence_start;
 extern	char _tsc_mfence_end;
 extern	char _tscp_start;
@@ -1909,13 +1915,10 @@ extern	char _no_rdtsc_start;
 extern	char _no_rdtsc_end;
 extern	char _tsc_lfence_start;
 extern	char _tsc_lfence_end;
-#endif
 
-#if !defined(__xpv)
 extern	char bcopy_patch_start;
 extern	char bcopy_patch_end;
 extern	char bcopy_ck_size;
-#endif
 
 extern void post_startup_cpu_fixups(void);
 
@@ -1942,19 +1945,14 @@ extern int opteron_erratum_147;
 extern void patch_erratum_147(void);
 #endif
 
-#if !defined(__xpv)
 extern void determine_platform(void);
-#endif
 extern int get_hwenv(void);
-extern int is_controldom(void);
 
 extern void enable_pcid(void);
 
 extern void xsave_setup_msr(struct cpu *);
 
-#if !defined(__xpv)
 extern void reset_gdtr_limit(void);
-#endif
 
 extern int enable_platform_detection;
 
@@ -1974,8 +1972,6 @@ extern int enable_platform_detection;
  * Defined hardware environments
  */
 #define	HW_NATIVE	(1 << 0)	/* Running on bare metal */
-#define	HW_XEN_PV	(1 << 1)	/* Running on Xen PVM */
-
 #define	HW_XEN_HVM	(1 << 2)	/* Running on Xen HVM */
 #define	HW_VMWARE	(1 << 3)	/* Running on VMware hypervisor */
 #define	HW_KVM		(1 << 4)	/* Running on KVM hypervisor */
