@@ -2228,7 +2228,8 @@ vmx_handle_msr(struct vmx_vcpu *vcpu, struct vm_exit *vmexit, bool is_wrmsr)
 }
 
 static int
-vmx_exit_process(struct vmx_vcpu *vcpu, struct vm_exit *vmexit)
+vmx_exit_process(struct vmx_vcpu *vcpu, struct vm_exit *vmexit,
+    uint32_t extint_info)
 {
 	struct vmx *vmx = vcpu->vmx;
 	const int vcpuid = vcpu->vcpuid;
@@ -2406,27 +2407,24 @@ vmx_exit_process(struct vmx_vcpu *vcpu, struct vm_exit *vmexit)
 	case EXIT_REASON_EXT_INTR:
 		/*
 		 * External interrupts serve only to cause VM exits and allow
-		 * the host interrupt handler to run.
+		 * the host interrupt handler to run, which vmx_run() did
+		 * before it called here: see
+		 * vmx_exit_handle_possible_extintr().
 		 *
 		 * If this external interrupt triggers a virtual interrupt
 		 * to a VM, then that state will be recorded by the
 		 * host interrupt handler in the VM's softc. We will inject
 		 * this virtual interrupt during the subsequent VM enter.
 		 */
-		intr_info = vmcs_read(VMCS_EXIT_INTR_INFO);
 		SDT_PROBE4(vmm, vmx, exit, interrupt,
-		    vmx, vcpuid, vmexit, intr_info);
+		    vmx, vcpuid, vmexit, extint_info);
 
 		/*
 		 * XXX: Ignore this exit if VMCS_INTR_VALID is not set.
 		 * This appears to be a bug in VMware Fusion?
 		 */
-		if (!(intr_info & VMCS_INTR_VALID))
+		if ((extint_info & VMCS_INTR_VALID) == 0)
 			return (1);
-		KASSERT((intr_info & VMCS_INTR_VALID) != 0 &&
-		    (intr_info & VMCS_INTR_T_MASK) == VMCS_INTR_T_HWINTR,
-		    ("VM exit interruption info invalid: %x", intr_info));
-		vmx_trigger_hostintr(intr_info & 0xff);
 
 		/*
 		 * This is special. We want to treat this as an 'handled'
@@ -2725,6 +2723,28 @@ vmx_exit_handle_possible_nmi(struct vm_exit *vmexit)
 	}
 }
 
+/*
+ * An external interrupt acknowledged on VM exit stays in service, blocking
+ * interrupts of equal or lower priority (cross-calls included), until its
+ * host handler runs.  That must happen before this thread can block.
+ */
+static __inline uint32_t
+vmx_exit_handle_possible_extintr(const struct vm_exit *vmexit)
+{
+	if (vmexit->u.vmx.exit_reason != EXIT_REASON_EXT_INTR)
+		return (0);
+
+	const uint32_t intr_info = vmcs_read(VMCS_EXIT_INTR_INFO);
+
+	if ((intr_info & VMCS_INTR_VALID) != 0) {
+		VERIFY3U(intr_info & VMCS_INTR_T_MASK, ==, VMCS_INTR_T_HWINTR);
+		vmx_trigger_hostintr(intr_info & 0xff);
+	}
+
+	/* Preserve the raw exit information for vmx_exit_process(). */
+	return (intr_info);
+}
+
 static __inline void
 vmx_dr_enter_guest(struct vmxctx *vmxctx)
 {
@@ -2840,6 +2860,7 @@ vmx_run(void *vcpui, uint64_t rip)
 	vmcs_write(VMCS_GUEST_RIP, rip);
 	vmx_set_pcpu_defaults(vcpu);
 	do {
+		uint32_t extint_info = 0;
 		enum event_inject_state inject_state;
 		uint64_t eptgen;
 		bool tpr_shadow_active;
@@ -3004,10 +3025,13 @@ vmx_run(void *vcpui, uint64_t rip)
 			vmx_exit_handle_possible_nmi(vmexit);
 		}
 		enable_intr();
+		if (rc == VMX_GUEST_VMEXIT) {
+			extint_info = vmx_exit_handle_possible_extintr(vmexit);
+		}
 		vmc_table_exit(vmc);
 
 		if (rc == VMX_GUEST_VMEXIT) {
-			handled = vmx_exit_process(vcpu, vmexit);
+			handled = vmx_exit_process(vcpu, vmexit, extint_info);
 		} else {
 			vmx_exit_inst_error(vmxctx, rc, vmexit);
 		}
