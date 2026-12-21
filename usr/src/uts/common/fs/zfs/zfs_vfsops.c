@@ -648,12 +648,13 @@ zfs_space_delta_cb(dmu_object_type_t bonustype, void *data,
 		sa.sa_magic = SA_MAGIC;
 		sa.sa_layout_info = BSWAP_16(sa.sa_layout_info);
 		swap = B_TRUE;
-	} else {
-		VERIFY3U(sa.sa_magic, ==, SA_MAGIC);
+	} else if (sa.sa_magic != SA_MAGIC) {
+		return (SET_ERROR(EINVAL));
 	}
 
 	hdrsize = sa_hdrsize(&sa);
-	VERIFY3U(hdrsize, >=, sizeof (sa_hdr_phys_t));
+	if (hdrsize < sizeof (sa_hdr_phys_t))
+		return (SET_ERROR(EINVAL));
 
 	*userp = *((uint64_t *)((uintptr_t)data + hdrsize + SA_UID_OFFSET));
 	*groupp = *((uint64_t *)((uintptr_t)data + hdrsize + SA_GID_OFFSET));
@@ -2561,6 +2562,16 @@ zfs_resume_fs(zfsvfs_t *zfsvfs, dsl_dataset_t *ds)
 	VERIFY3P(ds->ds_owner, ==, zfsvfs);
 	VERIFY(dsl_dataset_long_held(ds));
 	VERIFY0(dmu_objset_from_ds(ds, &os));
+	/* Unmounting after a failed resume uses z_os. */
+	zfsvfs->z_os = os;
+
+	/*
+	 * After a rollback or receive, the objset may have been read from
+	 * disk again, so check its MACs before anything dirties it.
+	 */
+	err = dmu_objset_authenticate(os);
+	if (err != 0)
+		goto bail;
 
 	err = zfsvfs_init(zfsvfs, os);
 	if (err != 0)

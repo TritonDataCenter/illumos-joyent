@@ -1931,7 +1931,8 @@ zfs_ioc_obj_to_path(zfs_cmd_t *zc)
 	int error;
 
 	/* XXX reading from objset not owned */
-	if ((error = dmu_objset_hold_decrypt(zc->zc_name, FTAG, &os)) != 0)
+	if ((error = dmu_objset_hold_decrypt_unauthenticated(zc->zc_name, FTAG,
+	    &os)) != 0)
 		return (error);
 	if (dmu_objset_type(os) != DMU_OST_ZFS) {
 		dmu_objset_rele_decrypt(os, FTAG);
@@ -1960,7 +1961,8 @@ zfs_ioc_obj_to_stats(zfs_cmd_t *zc)
 	int error;
 
 	/* XXX reading from objset not owned */
-	if ((error = dmu_objset_hold_decrypt(zc->zc_name, FTAG, &os)) != 0)
+	if ((error = dmu_objset_hold_decrypt_unauthenticated(zc->zc_name, FTAG,
+	    &os)) != 0)
 		return (error);
 	if (dmu_objset_type(os) != DMU_OST_ZFS) {
 		dmu_objset_rele_decrypt(os, FTAG);
@@ -2187,13 +2189,10 @@ zfs_ioc_objset_stats_impl(zfs_cmd_t *zc, objset_t *os,
 		 */
 		if (!zc->zc_objset_stats.dds_inconsistent &&
 		    dmu_objset_type(os) == DMU_OST_ZVOL &&
-		    !cachedpropsonly) {
+		    !cachedpropsonly)
 			error = zvol_get_stats(os, nv);
-			if (error == EIO)
-				return (error);
-			VERIFY0(error);
-		}
-		error = put_nvlist(zc, nv);
+		if (error == 0)
+			error = put_nvlist(zc, nv);
 		nvlist_free(nv);
 	}
 
@@ -5778,7 +5777,7 @@ zfs_ioc_id_quota_upgrade(zfs_cmd_t *zc)
 	objset_t *os;
 	int error;
 
-	error = dmu_objset_hold(zc->zc_name, FTAG, &os);
+	error = dmu_objset_hold_decrypt(zc->zc_name, FTAG, &os);
 	if (error != 0)
 		return (error);
 
@@ -5803,7 +5802,7 @@ zfs_ioc_id_quota_upgrade(zfs_cmd_t *zc)
 		dsl_pool_rele(dmu_objset_pool(os), FTAG);
 	}
 
-	dsl_dataset_rele(dmu_objset_ds(os), FTAG);
+	dsl_dataset_rele_flags(dmu_objset_ds(os), DS_HOLD_FLAG_DECRYPT, FTAG);
 
 	return (error);
 }
@@ -6343,7 +6342,7 @@ zfs_ioc_space_snaps(const char *lastsnap, nvlist_t *innvl, nvlist_t *outnvl)
 	dsl_pool_t *dp;
 	dsl_dataset_t *new, *old;
 	char *firstsnap;
-	uint64_t used, comp, uncomp;
+	uint64_t used = 0, comp = 0, uncomp = 0;
 
 	firstsnap = fnvlist_lookup_string(innvl, "firstsnap");
 
@@ -7380,10 +7379,21 @@ zfsdev_ioctl(dev_t dev, int cmd, intptr_t arg, int flag, cred_t *cr, int *rvalp)
 	}
 
 	/*
+	 * The string fields of zfs_cmd_t are copied in from userland as they
+	 * are and are not guaranteed to be NUL-terminated.  Terminate them
+	 * here, before the secpolicy and handler functions use them as C
+	 * strings.  An unterminated string is truncated to fit its field.
+	 */
+	zc->zc_name[sizeof (zc->zc_name) - 1] = '\0';
+	zc->zc_value[sizeof (zc->zc_value) - 1] = '\0';
+	zc->zc_string[sizeof (zc->zc_string) - 1] = '\0';
+	zc->zc_inject_record.zi_func[
+	    sizeof (zc->zc_inject_record.zi_func) - 1] = '\0';
+
+	/*
 	 * Ensure that all pool/dataset names are valid before we pass down to
 	 * the lower layers.
 	 */
-	zc->zc_name[sizeof (zc->zc_name) - 1] = '\0';
 	switch (vec->zvec_namecheck) {
 	case POOL_NAME:
 		if (pool_namecheck(zc->zc_name, NULL, NULL) != 0)

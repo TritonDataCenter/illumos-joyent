@@ -410,7 +410,9 @@ pre =
 post =
 
 [tests/functional/cli_root/zpool_initialize]
-tests = ['zpool_initialize_attach_detach_add_remove',
+tests = ['zpool_initialize_4kn',
+    'zpool_initialize_attach_detach_add_remove',
+    'zpool_initialize_chunk_size',
     'zpool_initialize_import_export',
     'zpool_initialize_offline_export_import_online',
     'zpool_initialize_online_offline',
@@ -572,7 +574,7 @@ tests = ['zpool_status_-s', 'auto_spare_sorted_001_pos',
     'objset_open_prop_error', 'zil_get_data_error', 'write_error_throttle',
     'deadlist_read_error', 'suspend_resume_reexecute', 'flush_error',
     'write_indirect_read_error', 'zfs_create_prop_error',
-    'mount_root_read_error']
+    'mount_root_read_error', 'zvol_stats_read_error']
 tags = ['functional', 'fault']
 
 [tests/functional/grow_pool]
@@ -792,7 +794,8 @@ tests = ['rsend_001_pos', 'rsend_002_pos', 'rsend_003_pos', 'rsend_004_pos',
     'send_encrypted_hierarchy', 'send_encrypted_props',
     'send_encrypted_truncated_files', 'send_realloc_files',
     'send_realloc_encrypted_files', 'send_holds', 'send_freeobjects',
-    'send_realloc_dnode_size', 'send_spill_block',
+    'send_realloc_dnode_size', 'send_realloc_dnode_nblkptr',
+    'send_spill_block',
     'send_mixed_raw', 'send_raw_large_blocks', 'send-wDR_encrypted_zvol']
 tags = ['functional', 'rsend']
 
@@ -913,7 +916,7 @@ tests = ['zvol_swap_001_pos', 'zvol_swap_002_pos', 'zvol_swap_003_pos',
 tags = ['functional', 'zvol', 'zvol_swap']
 
 [tests/functional/libzfs]
-tests = ['many_fds', 'libzfs_input']
+tests = ['many_fds', 'libzfs_input', 'libzfs_unterminated_strings']
 tags = ['functional', 'libzfs']
 
 [tests/functional/log_spacemap]
