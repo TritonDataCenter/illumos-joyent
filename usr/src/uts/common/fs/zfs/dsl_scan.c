@@ -178,12 +178,12 @@ uint64_t zfs_scan_mem_lim_soft_max = 128 << 20;	/* bytes */
 int zfs_scan_mem_lim_fact = 20;		/* fraction of physmem */
 int zfs_scan_mem_lim_soft_fact = 20;	/* fraction of mem lim above */
 
-unsigned int zfs_scrub_min_time_ms = 1000; /* min millisecs to scrub per txg */
+unsigned int zfs_scrub_min_time_ms = 750; /* min millisecs to scrub per txg */
 unsigned int zfs_free_min_time_ms = 500; /* min millisecs to free per txg */
 /* min millisecs to obsolete per txg */
 unsigned int zfs_obsolete_min_time_ms = 500;
 /* min millisecs to resilver per txg */
-unsigned int zfs_resilver_min_time_ms = 3000;
+unsigned int zfs_resilver_min_time_ms = 1500;
 int zfs_scan_suspend_progress = 0; /* set to prevent scans from progressing */
 boolean_t zfs_no_scrub_io = B_FALSE; /* set to disable scrub i/o */
 boolean_t zfs_no_scrub_prefetch = B_FALSE; /* set to disable scrub prefetch */
@@ -1314,8 +1314,8 @@ dsl_scan_check_suspend(dsl_scan_t *scn, const zbookmark_phys_t *zb)
 
 	/*
 	 * We suspend if:
-	 *  - we have scanned for at least the minimum time (default 1 sec
-	 *    for scrub, 3 sec for resilver), and either we have sufficient
+	 *  - we have scanned for at least the minimum time (default 750 ms
+	 *    for scrub, 1.5 sec for resilver), and either we have sufficient
 	 *    dirty data that we are starting to write more quickly
 	 *    (default 30%), or someone is explicitly waiting for this txg
 	 *    to complete.
