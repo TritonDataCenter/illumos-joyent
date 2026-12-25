@@ -1216,6 +1216,11 @@ ict_tiocsctty(file_t *fp, int cmd, intptr_t arg, int lxcmd)
  *
  * We hold no tty_hold() here, so we can call freectty() directly, just like
  * the stream head does for TIOCNOTTY on the terminal itself.
+ *
+ * As on Linux (see tiocnotty()), fail with ENOTTY if there is no controlling
+ * terminal. Linux also lets a process that is not the session leader drop
+ * its own controlling terminal; on illumos the controlling terminal belongs
+ * to the session, so there is nothing to do for such a process.
  */
 static major_t lx_sy_major = DDI_MAJOR_T_NONE;
 
@@ -1231,10 +1236,33 @@ ict_tiocnotty(file_t *fp, int cmd, intptr_t arg, int lxcmd)
 
 	if (vp->v_type == VCHR && lx_sy_major != DDI_MAJOR_T_NONE &&
 	    getmajor(vp->v_rdev) == lx_sy_major) {
-		/* freectty() always assumes curproc. */
-		if (freectty(B_FALSE) == EINTR)
+		proc_t *p = curproc;
+		sess_t *sp;
+		boolean_t has_ctty, leader;
+
+		mutex_enter(&p->p_splock);
+		sp = p->p_sessp;
+		has_ctty = (sp->s_vp != NULL);
+		leader = (sp->s_sidp == p->p_pidp);
+		mutex_exit(&p->p_splock);
+
+		if (!has_ctty)
+			return (set_errno(ENOTTY));
+		if (!leader)
+			return (0);
+
+		/*
+		 * freectty() always assumes curproc. It fails with EIO if
+		 * the controlling terminal went away since we looked.
+		 */
+		switch (freectty(B_FALSE)) {
+		case 0:
+			return (0);
+		case EINTR:
 			return (set_errno(EINTR));
-		return (0);
+		default:
+			return (set_errno(ENOTTY));
+		}
 	}
 
 	error = VOP_IOCTL(vp, cmd, arg, FLUSER(fp), fp->f_cred, &rv, NULL);
