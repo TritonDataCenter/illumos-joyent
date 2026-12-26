@@ -757,6 +757,13 @@ dld_str_create_detached(void)
 	dsp = kmem_cache_alloc(str_cachep, KM_SLEEP);
 
 	/*
+	 * A cached object keeps these from its last use, and dls_open() sets
+	 * ds_ddh only on success.
+	 */
+	dsp->ds_ddh = NULL;
+	dsp->ds_pri = 0;
+
+	/*
 	 * As we do not have a rq/wq, we do not allocate ds_tx_flow_mp.
 	 * Tx code which attempts to feed back flow-controlled packets
 	 * gates this behaviour on the existence of this dummy mblk,
