@@ -2551,8 +2551,14 @@ check_again:
 
 			if (smcip != NULL) {
 				mac_impl_t *smip = smcip->mci_mip;
-				const boolean_t callbacks =
-				    smip->mi_promisc_list != NULL ||
+				/*
+				 * mi_promisc_list can change under us, so read
+				 * it only once: the dispatch below must not run
+				 * with srs_lock held.
+				 */
+				const boolean_t promisc =
+				    smip->mi_promisc_list != NULL;
+				const boolean_t callbacks = promisc ||
 				    smcip->mci_siphon != NULL;
 
 				if (callbacks)
@@ -2563,7 +2569,7 @@ check_again:
 				 * defined for this MAC client, pass them a copy
 				 * if appropriate and also update the counters.
 				 */
-				if (smip->mi_promisc_list != NULL) {
+				if (promisc) {
 					mac_promisc_dispatch(smip, head, NULL,
 					    B_FALSE);
 				}
