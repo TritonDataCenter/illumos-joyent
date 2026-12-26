@@ -207,6 +207,9 @@ setup_net()
 		#    have an overlay rule, we may need to dynamically create the
 		#    overlay device if it doesn't exist.
 		#
+		# 4) It can be the name of a proteus port, proteusN, where N
+		#    is never 0. The source of these is dladm show-link.
+		#
 		# To handle these cases, we first check if it's an overlay
 		# device, and then if not, check the other cases.
 		#
