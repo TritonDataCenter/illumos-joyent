@@ -356,7 +356,8 @@ typedef struct hotpatch *hotpatch_hdl_t;
  * hotpatch_register() resolves and enables the patch; call it from _init. The
  * module can't be unloaded while the patch is enabled or draining, and its
  * _fini must call hotpatch_unregister(), which fails with EBUSY in either
- * state.
+ * state. The kernel does unload a module whose _init fails, whatever state its
+ * patch is in, so _init must succeed once hotpatch_register() has.
  */
 extern int hotpatch_register(const hotpatch_desc_t *, hotpatch_hdl_t *);
 extern int hotpatch_unregister(hotpatch_hdl_t);
