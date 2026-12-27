@@ -28,6 +28,8 @@
 
 extern int hptgt_value(void);
 extern int hptgt_clone(void);
+extern int hptgt_rec_plain(void);
+extern int hptgt_rec_reloc(void);
 extern void hptgt_loop(int);
 extern int hptgt_call_static(void);
 extern int hptgt_block(void);

@@ -26,6 +26,7 @@
 #include <sys/proc.h>
 #include <sys/disp.h>
 #include <sys/sunddi.h>
+#include <sys/sysmacros.h>
 #include <sys/cpuvar.h>
 #include <sys/ktest.h>
 #include <sys/utsname.h>
@@ -514,18 +515,36 @@ hpk_qualify_test(ktest_ctx_hdl_t *ctx)
 	KT_PASS(ctx);
 }
 
-extern const hotpatch_record_t hpk_records[];
-extern const uint_t hpk_nrecords;
+/* As hp-records writes them, from the bytes the assembler produces. */
+static const uint8_t hpk_plain_bytes[] = {
+	0x55,				/* pushq %rbp */
+	0x48, 0x89, 0xe5,		/* movq %rsp, %rbp */
+	0xb8, 0x01, 0x00, 0x00, 0x00,	/* movl $1, %eax */
+	0x5d,				/* popq %rbp */
+	0xc3				/* ret */
+};
 
-static const hotpatch_record_t *
-hpk_record(const char *name)
-{
-	for (uint_t i = 0; i < hpk_nrecords; i++) {
-		if (strcmp(hpk_records[i].hrc_name, name) == 0)
-			return (&hpk_records[i]);
-	}
-	return (NULL);
-}
+static const uint8_t hpk_reloc_bytes[] = {
+	0x55,				/* pushq %rbp */
+	0x48, 0x89, 0xe5,		/* movq %rsp, %rbp */
+	0xe8, 0x00, 0x00, 0x00, 0x00,	/* call membar_consumer */
+	0x8b, 0x05,			/* movl hptgt_rec_data(%rip), %eax */
+	0x00, 0x00, 0x00, 0x00,
+	0x5d,				/* popq %rbp */
+	0xc3				/* ret */
+};
+
+static const hotpatch_reloc_t hpk_relocs[] = {
+	{ 5, R_AMD64_PC32, HOTPATCH_RF_EXTERN, 0, "membar_consumer", 0, -4 },
+	{ 11, R_AMD64_PC32, 0, 0, "hptgt_rec_data", 0, -4 }
+};
+
+static const hotpatch_record_t hpk_records[] = {
+	{ HPK_TGT, "hptgt_rec_plain", 0, sizeof (hpk_plain_bytes),
+	    hpk_plain_bytes, NULL, 0 },
+	{ HPK_TGT, "hptgt_rec_reloc", 0, sizeof (hpk_reloc_bytes),
+	    hpk_reloc_bytes, hpk_relocs, ARRAY_SIZE(hpk_relocs) }
+};
 
 /*
  * A target is let in only if it matches the record made from its module
@@ -534,11 +553,14 @@ hpk_record(const char *name)
 void
 hpk_verify_test(ktest_ctx_hdl_t *ctx)
 {
-	static const hotpatch_func_t block_funcs[] = {
-		{ HPK_TGT, "hptgt_block", 0, (hotpatch_funcptr_t)hpk_block }
+	static const hotpatch_func_t plain_funcs[] = {
+		{ HPK_TGT, "hptgt_rec_plain", 0, (hotpatch_funcptr_t)hpk_value }
 	};
-	const hotpatch_record_t *vrec = hpk_record("hptgt_value");
-	const hotpatch_record_t *brec = hpk_record("hptgt_block");
+	static const hotpatch_func_t reloc_funcs[] = {
+		{ HPK_TGT, "hptgt_rec_reloc", 0, (hotpatch_funcptr_t)hpk_value }
+	};
+	const hotpatch_record_t *vrec = &hpk_records[0];
+	const hotpatch_record_t *brec = &hpk_records[1];
 	hotpatch_record_t rec;
 	hotpatch_reloc_t *relocs = NULL;
 	uint8_t *bytes = NULL;
@@ -550,16 +572,13 @@ hpk_verify_test(ktest_ctx_hdl_t *ctx)
 	boolean_t have_ext = B_FALSE, have_anchor = B_FALSE;
 	boolean_t have_wide = B_FALSE;
 
-	KT_ASSERT3P(vrec, !=, NULL, ctx);
-	KT_ASSERT3P(brec, !=, NULL, ctx);
-	KT_ASSERT3U(brec->hrc_nrelocs, >, 0, ctx);
-
 	d = hpk_value_desc;
+	d.hpd_funcs = plain_funcs;
 	d.hpd_platform = utsname.version;
 	d.hpd_records = vrec;
 	d.hpd_nrecords = 1;
 	if ((good_v = hotpatch_register(&d, &hdl)) == 0) {
-		good_v = (hptgt_value() == 2) ? 0 : -1;
+		good_v = (hptgt_rec_plain() == 2) ? 0 : -1;
 		(void) hpk_release(hdl);
 	}
 
@@ -580,17 +599,16 @@ hpk_verify_test(ktest_ctx_hdl_t *ctx)
 	d.hpd_records = brec;
 	missing = hpk_reg_err(&d);
 	d.hpd_records = hpk_records;
-	d.hpd_nrecords = hpk_nrecords;
+	d.hpd_nrecords = ARRAY_SIZE(hpk_records);
 	extra = hpk_reg_err(&d);
 
 	d = hpk_value_desc;
-	d.hpd_funcs = block_funcs;
+	d.hpd_funcs = reloc_funcs;
 	d.hpd_platform = utsname.version;
 	d.hpd_records = brec;
 	d.hpd_nrecords = 1;
 	if ((good_b = hotpatch_register(&d, &hdl)) == 0) {
-		good_b = (hpk_redirected(hptgt_block) &&
-		    hptgt_block() == 2) ? 0 : -1;
+		good_b = (hptgt_rec_reloc() == 2) ? 0 : -1;
 		(void) hpk_release(hdl);
 	}
 
@@ -621,9 +639,7 @@ hpk_verify_test(ktest_ctx_hdl_t *ctx)
 
 		bcopy(brec->hrc_relocs, relocs, rsz);
 		if (!have_ext && (r->hpr_flags & HOTPATCH_RF_EXTERN) != 0) {
-			relocs[i].hpr_sym =
-			    strcmp(r->hpr_sym, "mutex_exit") == 0 ?
-			    "mutex_enter" : "mutex_exit";
+			relocs[i].hpr_sym = "membar_producer";
 			ext = hpk_reg_err(&d);
 			have_ext = B_TRUE;
 		} else if (!have_anchor && r->hpr_sym[0] != '\0' &&
@@ -636,6 +652,7 @@ hpk_verify_test(ktest_ctx_hdl_t *ctx)
 	}
 
 	d = hpk_value_desc;
+	d.hpd_funcs = plain_funcs;
 	hotpatch_inject_patch = d.hpd_name;
 	hotpatch_inject = HP_INJ_REQUIRE;
 	required = hpk_reg_err(&d);
@@ -670,6 +687,7 @@ hpk_verify_test(ktest_ctx_hdl_t *ctx)
 	KT_ASSERT3S(noplat, ==, ENOTSUP, ctx);
 	KT_ASSERT3S(noqual, ==, ENOTSUP, ctx);
 	KT_ASSERT0(required_ok, ctx);
-	KT_ASSERT3S(hptgt_value(), ==, 1, ctx);
+	KT_ASSERT3S(hptgt_rec_plain(), ==, 1, ctx);
+	KT_ASSERT3S(hptgt_rec_reloc(), ==, 1, ctx);
 	KT_PASS(ctx);
 }

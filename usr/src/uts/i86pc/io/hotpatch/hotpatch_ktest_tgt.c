@@ -97,6 +97,40 @@ __asm__(
 	"\t.size\thptgt_loop, .-hptgt_loop\n");
 
 /*
+ * Functions with known bytes, whose records are in hotpatch_ktest_desc.c. The
+ * second has a call to another module and a reference to data in this one for
+ * krtld to relocate.
+ */
+__asm__(
+	"\t.data\n"
+	"\t.globl\thptgt_rec_data\n"
+	"\t.type\thptgt_rec_data, @object\n"
+	"\t.align\t8\n"
+	"hptgt_rec_data:\n"
+	"\t.quad\t1\n"
+	"\t.size\thptgt_rec_data, 8\n"
+	"\t.text\n"
+	"\t.globl\thptgt_rec_plain\n"
+	"\t.type\thptgt_rec_plain, @function\n"
+	"hptgt_rec_plain:\n"
+	"\tpushq\t%rbp\n"
+	"\tmovq\t%rsp, %rbp\n"
+	"\tmovl\t$1, %eax\n"
+	"\tpopq\t%rbp\n"
+	"\tret\n"
+	"\t.size\thptgt_rec_plain, .-hptgt_rec_plain\n"
+	"\t.globl\thptgt_rec_reloc\n"
+	"\t.type\thptgt_rec_reloc, @function\n"
+	"hptgt_rec_reloc:\n"
+	"\tpushq\t%rbp\n"
+	"\tmovq\t%rsp, %rbp\n"
+	"\tcall\tmembar_consumer\n"
+	"\tmovl\thptgt_rec_data(%rip), %eax\n"
+	"\tpopq\t%rbp\n"
+	"\tret\n"
+	"\t.size\thptgt_rec_reloc, .-hptgt_rec_reloc\n");
+
+/*
  * A thread that calls hptgt_value() until hptgt_spin_stop is set, counting
  * calls that return neither the original nor the patched value. It lives
  * here rather than in hotpatch_ktest so that disabling a patch doesn't find
