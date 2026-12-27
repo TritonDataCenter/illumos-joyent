@@ -191,6 +191,8 @@ _init(void)
 	    KTEST_FLAG_NONE));
 	VERIFY0(ktest_add_test(ks, "genunix", hpk_genunix_test,
 	    KTEST_FLAG_NONE));
+	VERIFY0(ktest_add_test(ks, "offline", hpk_offline_test,
+	    KTEST_FLAG_NONE));
 	VERIFY0(ktest_add_test(ks, "reject", hpk_reject_test,
 	    KTEST_FLAG_NONE));
 	VERIFY0(ktest_add_test(ks, "abi", hpk_abi_test, KTEST_FLAG_NONE));

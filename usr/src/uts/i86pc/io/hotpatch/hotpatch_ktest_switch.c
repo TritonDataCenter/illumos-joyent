@@ -27,6 +27,7 @@
 #include <sys/sunddi.h>
 #include <sys/sysmacros.h>
 #include <sys/cpuvar.h>
+#include <sys/processor.h>
 #include <sys/ktest.h>
 #include <sys/hotpatch.h>
 
@@ -413,4 +414,118 @@ hpk_genunix_test(ktest_ctx_hdl_t *ctx)
 	return;
 out:
 	(void) hpk_release(hdl);
+}
+
+static void
+hpk_idle(void)
+{
+}
+
+/*
+ * Put idle_cpu() back, bring CPU c online unless it is -1, and have every idle
+ * thread leave hptgt_idle(), whose module can be unloaded after the test.
+ */
+static int
+hpk_idle_restore(void (*saved)(void), processorid_t c)
+{
+	int err = 0, st;
+
+	ASSERT(MUTEX_HELD(&cpu_lock));
+
+	idle_cpu = saved;
+	hptgt_idle_stop = B_TRUE;
+	if (c != -1)
+		err = p_online_internal_locked(c, P_ONLINE, &st);
+	pause_cpus(NULL, NULL);
+	start_cpus();
+	return (err);
+}
+
+/*
+ * Quiesce a CPU, with hptgt_idle() as its idle loop, and return its ID, or -1
+ * if none can be. A CPU that was already offline would run hptgt_idle()
+ * too, and pausing CPUs wouldn't get it out, so there must be none.
+ */
+static processorid_t
+hpk_idle_offline(void (*saved)(void))
+{
+	ASSERT(MUTEX_HELD(&cpu_lock));
+
+	if (ncpus_online != ncpus)
+		return (-1);
+
+	hptgt_idle_stop = B_FALSE;
+	idle_cpu = hptgt_idle;
+	for (processorid_t c = 0; c < max_ncpus; c++) {
+		int st;
+
+		if (p_online_internal_locked(c, P_STATUS, &st) != 0 ||
+		    st != P_ONLINE ||
+		    p_online_internal_locked(c, P_OFFLINE, &st) != 0) {
+			continue;
+		}
+		/* One that still takes interrupts isn't, and is paused. */
+		if ((cpu[c]->cpu_flags & CPU_QUIESCED) != 0)
+			return (c);
+		(void) p_online_internal_locked(c, P_ONLINE, &st);
+	}
+	(void) hpk_idle_restore(saved, -1);
+	return (-1);
+}
+
+/*
+ * An offline CPU isn't paused, and one that is running the target keeps the
+ * patch from being applied, although no stack has a return address into it.
+ */
+void
+hpk_offline_test(ktest_ctx_hdl_t *ctx)
+{
+	static const hotpatch_func_t funcs[] = {
+		{ HPK_TGT, "hptgt_idle", 0, hpk_idle }
+	};
+	hotpatch_desc_t desc = {
+		.hpd_version = HOTPATCH_VERSION,
+		.hpd_name = "hpk_offline",
+		.hpd_modlinkage = &hpk_modlinkage,
+		.hpd_funcs = funcs,
+		.hpd_nfuncs = 1
+	};
+	void (*saved)(void) = idle_cpu;
+	uint_t retries = hotpatch_retries;
+	hotpatch_hdl_t hdl;
+	processorid_t c;
+	boolean_t inside;
+	int err, online_err;
+
+	mutex_enter(&cpu_lock);
+	c = hpk_idle_offline(saved);
+	mutex_exit(&cpu_lock);
+	if (c == -1) {
+		KT_SKIP(ctx, "needs every CPU online and one that can be "
+		    "quiesced");
+		return;
+	}
+	for (uint_t i = 0; i < 100 && !hptgt_idle_inside; i++)
+		delay(drv_usectohz(10000));
+	inside = hptgt_idle_inside;
+
+	hotpatch_retries = 1;
+	err = hotpatch_register(&desc, &hdl);
+	hotpatch_retries = retries;
+
+	mutex_enter(&cpu_lock);
+	online_err = hpk_idle_restore(saved, c);
+	mutex_exit(&cpu_lock);
+
+	if (err == 0) {
+		(void) hpk_release(hdl);
+	}
+	KT_ASSERT(inside, ctx);
+	KT_ASSERT3S(err, ==, EBUSY, ctx);
+	KT_ASSERT0(online_err, ctx);
+
+	/* The same patch goes in once the CPU is back. */
+	KT_ASSERT0(hotpatch_register(&desc, &hdl), ctx);
+	KT_ASSERT0(hpk_release(hdl), ctx);
+	KT_PASS(ctx);
 }

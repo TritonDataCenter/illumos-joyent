@@ -17,7 +17,8 @@
  * x86 support for hotpatch: writing the jmp and deciding when it is safe.
  *
  * A patch is applied with every other CPU paused, so each thread is either
- * the caller or switched out with its state saved on its stack. Every word
+ * the caller or switched out with its state saved on its stack, except on
+ * CPUs that are offline; see hotpatch_scan_offline(). Every word
  * of each stack between the saved stack pointer and the top is compared
  * against the functions being replaced or, when disabling, the patch
  * module's text. A match means a thread may return into that code and the
@@ -478,7 +479,8 @@ hotpatch_scan_threads(hotpatch_scan_t *sc)
 			 */
 			sp = t->t_sp;
 		} else if (t == t->t_cpu->cpu_thread) {
-			sp = base;
+			/* Still running; hotpatch_scan_offline() checks it. */
+			continue;
 		} else {
 			/*
 			 * Switched out, which includes idle threads although
@@ -498,6 +500,39 @@ hotpatch_scan_threads(hotpatch_scan_t *sc)
 			return (t);
 	} while ((t = t->t_next) != curthread);
 
+	return (NULL);
+}
+
+/*
+ * pause_cpus() skips a CPU that is offline, which goes on running its idle
+ * loop. Where it is can only be seen once the cross-call has interrupted it
+ * and its registers are on its thread's stack. A thread pinned by an interrupt
+ * thread has no saved state to check, so that counts as busy with no hit.
+ */
+static kthread_t *
+hotpatch_scan_offline(hotpatch_scan_t *sc)
+{
+	const uint_t xc_actv = 1U << XC_HI_PIL;
+
+	for (int c = 0; c < max_ncpus; c++) {
+		cpu_t *cp = cpu[c];
+		kthread_t *t;
+
+		if (cp == NULL || cp == CPU ||
+		    (cp->cpu_flags & CPU_READY) == 0 ||
+		    (t = cp->cpu_thread) == cp->cpu_pause_thread) {
+			continue;
+		}
+		/* The upper half counts nested interrupts at one level. */
+		if (((uint16_t)cp->cpu_intr_actv & ~xc_actv) != 0) {
+			sc->hsc_hit = 0;
+			return (t);
+		}
+		if (hotpatch_scan_stack(sc, (uintptr_t)t->t_stkbase,
+		    (uintptr_t)t->t_stk, sc->hsc_r, sc->hsc_nr)) {
+			return (t);
+		}
+	}
 	return (NULL);
 }
 
@@ -555,17 +590,19 @@ hotpatch_text_matches(const hotpatch_t *hp, boolean_t enable)
 
 /*
  * Bring every other CPU into hotpatch_rv_cpu(), check that none was in a
- * high-level interrupt handler, write the text if op writes, and let them
- * go. Called with CPUs paused. A drain or settle writes nothing but needs the
- * same check: handler frames are on the interrupt stack, which the scan
- * can't see.
+ * high-level interrupt handler and that no offline one is in the code sc looks
+ * for, write the text if op writes, and let them go. Called with CPUs paused. A
+ * drain or settle writes nothing but needs the same checks: handler frames are
+ * on the interrupt stack, which the scan can't see. A thread found busy is
+ * returned in *tp.
  *
  * xc_call_nowait() returns once every CPU has taken the cross-call, however
  * long that takes. The timeout only covers the CPUs then reaching
  * hotpatch_rv_cpu().
  */
 static int
-hotpatch_rendezvous(hotpatch_t *hp, hotpatch_op_t op)
+hotpatch_rendezvous(hotpatch_t *hp, hotpatch_op_t op, hotpatch_scan_t *sc,
+    kthread_t **tp)
 {
 	boolean_t enable = (op == HOTPATCH_ENABLE);
 	boolean_t write = (op == HOTPATCH_ENABLE || op == HOTPATCH_DISABLE);
@@ -616,6 +653,8 @@ hotpatch_rendezvous(hotpatch_t *hp, hotpatch_op_t op)
 
 	if (err == 0 && hotpatch_rv_busy != 0)
 		err = EAGAIN;
+	if (err == 0 && (*tp = hotpatch_scan_offline(sc)) != NULL)
+		err = sc->hsc_over ? E2BIG : EBUSY;
 	/* The patch may have reported since the caller looked. */
 	if (err == 0 && op == HOTPATCH_DISABLE && hotpatch_held_off(hp))
 		err = ECANCELED;
@@ -799,7 +838,7 @@ hotpatch_arch_swap(hotpatch_t *hp, hotpatch_op_t op, uintptr_t stkfloor)
 	else if (t != NULL)
 		err = EBUSY;
 	else
-		err = hotpatch_rendezvous(hp, op);
+		err = hotpatch_rendezvous(hp, op, &sc, &t);
 	written = gethrtime();
 
 	/* Keep the last sample from including time spent preempted. */
@@ -831,7 +870,7 @@ hotpatch_arch_swap(hotpatch_t *hp, hotpatch_op_t op, uintptr_t stkfloor)
 		cmn_err(CE_WARN, "hotpatch: %s: the NMI handlers and "
 		    "machine-check modules don't match any profile it was "
 		    "qualified with", hp->hp_name);
-	} else if (serr != 0) {
+	} else if (sc.hsc_over) {
 		cmn_err(CE_CONT, "?hotpatch: %s: ran out of time checking "
 		    "stacks, after %lu words\n", hp->hp_name, sc.hsc_words);
 	} else if (t != NULL && sc.hsc_hit == 0) {

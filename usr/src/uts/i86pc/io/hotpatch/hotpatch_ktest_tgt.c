@@ -25,6 +25,8 @@
 #include <sys/sunddi.h>
 #include <sys/atomic.h>
 #include <sys/thread.h>
+#include <sys/cpu.h>
+#include <sys/cpuvar.h>
 #include <sys/cmn_err.h>
 
 static kmutex_t hptgt_lock;
@@ -119,6 +121,25 @@ hptgt_spin(void *arg __unused)
 		delay(1);
 	}
 	thread_exit();
+}
+
+volatile boolean_t hptgt_idle_stop;
+volatile boolean_t hptgt_idle_inside;
+
+/*
+ * Stands in for idle_cpu(). On an offline CPU it spins, calling nothing,
+ * until hptgt_idle_stop is set. Elsewhere it returns at once, and the idle
+ * loop looks for work again.
+ */
+void
+hptgt_idle(void)
+{
+	if ((CPU->cpu_flags & CPU_QUIESCED) == 0)
+		return;
+	hptgt_idle_inside = B_TRUE;
+	while (!hptgt_idle_stop)
+		SMT_PAUSE();
+	hptgt_idle_inside = B_FALSE;
 }
 
 /*
