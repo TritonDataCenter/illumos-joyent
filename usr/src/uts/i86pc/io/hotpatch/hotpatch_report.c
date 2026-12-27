@@ -217,6 +217,11 @@ hotpatch_report_log(uint_t n)
 			    le->hl_desc, more);
 			continue;
 		}
+		/* The process chose its name, which could forge a log line. */
+		for (char *p = le->hl_comm; *p != '\0'; p++) {
+			if (*p < ' ' || *p > '~')
+				*p = '?';
+		}
 		if ((zone = zone_find_by_id(le->hl_zoneid)) != NULL) {
 			(void) strlcpy(zname, zone->zone_name, sizeof (zname));
 			zone_rele(zone);
