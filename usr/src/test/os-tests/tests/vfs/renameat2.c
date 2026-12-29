@@ -195,6 +195,17 @@ main(int argc, char *argv[])
 	check(renameat2(dfd, "f3", dfd, "f1", 0) == 0 &&
 	    st("f1").st_ino == ino, "no flags");
 
+	if (linkat(dfd, "f1", dfd, "l1", 0) != 0)
+		err(EXIT_FAILURE, "failed to link f1 to l1");
+	check(fails("f1", "l1", RENAME_NOREPLACE, EEXIST) &&
+	    st("f1").st_ino == ino && st("l1").st_ino == ino,
+	    "noreplace: target is a link to the source");
+	check(renameat2(dfd, "f1", dfd, "l1", RENAME_EXCHANGE) == 0 &&
+	    st("f1").st_ino == ino && st("l1").st_ino == ino &&
+	    st("f1").st_nlink == 2,
+	    "exchange: target is a link to the source");
+	(void) unlinkat(dfd, "l1", 0);
+
 	check(fails("f1", "none", RENAME_EXCHANGE, ENOENT),
 	    "exchange: no target");
 	check(fails("none", "f1", RENAME_EXCHANGE, ENOENT),

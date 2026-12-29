@@ -4193,6 +4193,10 @@ top:
 		 * Two directories with different parents would need two walks
 		 * of zfs_rename_lock(), whose locks can overlap.  That could
 		 * deadlock against another rename, so it isn't supported.
+		 *
+		 * With the same parent, one walk is enough: neither directory
+		 * can be inside the other, and neither gets a new parent, so
+		 * the exchange can't create a cycle.
 		 */
 		if (sdzp != tdzp && ZTOV(szp)->v_type == VDIR &&
 		    ZTOV(tzp)->v_type == VDIR) {
