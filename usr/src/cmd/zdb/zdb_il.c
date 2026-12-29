@@ -306,6 +306,8 @@ static zil_rec_info_t zil_rec_info[TX_MAX_TYPE] = {
 	{.zri_print = zil_prt_rec_create,   .zri_name = "TX_MKDIR_ATTR      "},
 	{.zri_print = zil_prt_rec_create,   .zri_name = "TX_MKDIR_ACL_ATTR  "},
 	{.zri_print = zil_prt_rec_write,    .zri_name = "TX_WRITE2          "},
+	{.zri_print = NULL,		    .zri_name = "Unknown type 21    "},
+	{.zri_print = zil_prt_rec_rename,   .zri_name = "TX_RENAME_EXCHANGE "},
 };
 
 /* ARGSUSED */
@@ -329,7 +331,9 @@ print_log_record(zilog_t *zilog, lr_t *lr, void *arg, uint64_t claim_txg)
 	    (u_longlong_t)lr->lrc_seq);
 
 	if (txtype && verbose >= 3) {
-		if (!zilog->zl_os->os_encrypted) {
+		if (zil_rec_info[txtype].zri_print == NULL) {
+			(void) printf("%s(unknown record)\n", tab_prefix);
+		} else if (!zilog->zl_os->os_encrypted) {
 			zil_rec_info[txtype].zri_print(zilog, txtype, lr);
 		} else {
 			(void) printf("%s(encrypted)\n", tab_prefix);

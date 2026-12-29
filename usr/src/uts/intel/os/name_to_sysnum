@@ -72,6 +72,7 @@ exacctsys		72
 getpagesizes		73
 rctlsys			74
 sidsys			75
+renameat2		76
 lwp_park		77
 sendfilev		78
 rmdir			79

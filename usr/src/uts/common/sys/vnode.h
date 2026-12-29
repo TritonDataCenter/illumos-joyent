@@ -1352,7 +1352,7 @@ int	vn_linkat(vnode_t *fstartvp, char *from, enum symfollow follow,
 		vnode_t *tstartvp, char *to, enum uio_seg seg);
 int	vn_rename(char *from, char *to, enum uio_seg seg);
 int	vn_renameat(vnode_t *fdvp, char *fname, vnode_t *tdvp, char *tname,
-		enum uio_seg seg);
+		enum uio_seg seg, int flags);
 int	vn_remove(char *fnamep, enum uio_seg seg, enum rm dirflag);
 int	vn_removeat(vnode_t *startvp, char *fnamep, enum uio_seg seg,
 		enum rm dirflag);

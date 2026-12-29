@@ -13,7 +13,8 @@
 # Copyright 2025 Oxide Computer Company
 #
 
-PROGS = statvfs \
+PROGS = renameat2 \
+	statvfs \
 	syncfs
 
 PROGS32 = $(PROGS:%=%.32)

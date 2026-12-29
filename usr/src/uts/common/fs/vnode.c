@@ -73,6 +73,7 @@
 #include <fs/fs_reparse.h>
 #include <sys/time.h>
 #include <sys/sdt.h>
+#include <sys/unistd.h>
 
 /* Determine if this vnode is a file that is read-only */
 #define	ISROFILE(vp)	\
@@ -1734,12 +1735,12 @@ out:
 int
 vn_rename(char *from, char *to, enum uio_seg seg)
 {
-	return (vn_renameat(NULL, from, NULL, to, seg));
+	return (vn_renameat(NULL, from, NULL, to, seg, 0));
 }
 
 int
 vn_renameat(vnode_t *fdvp, char *fname, vnode_t *tdvp,
-    char *tname, enum uio_seg seg)
+    char *tname, enum uio_seg seg, int flags)
 {
 	int error;
 	struct vattr vattr;
@@ -1832,10 +1833,26 @@ top:
 		goto out;
 	}
 
+	/*
+	 * In an exchange the target is moved as well, so it has to exist and
+	 * is subject to the same mount point restriction.
+	 */
+	if (flags & RENAME_EXCHANGE) {
+		if (targvp == NULL) {
+			error = ENOENT;
+			goto out;
+		}
+		if ((targvp->v_flag & VROOT) != 0 && targvp->v_type == VDIR) {
+			error = EBUSY;
+			goto out;
+		}
+	}
+
 	if (targvp && (fvp != targvp)) {
 		nbl_start_crit(targvp, RW_READER);
 		in_crit_targ = 1;
-		if (nbl_conflict(targvp, NBL_REMOVE, 0, 0, 0, NULL)) {
+		if (nbl_conflict(targvp, (flags & RENAME_EXCHANGE) ?
+		    NBL_RENAME : NBL_REMOVE, 0, 0, 0, NULL)) {
 			error = EACCES;
 			goto out;
 		}
@@ -1855,7 +1872,7 @@ top:
 	 */
 	(void) pn_fixslash(&tpn);
 	error = VOP_RENAME(fromvp, fpn.pn_path, tovp, tpn.pn_path, CRED(),
-	    NULL, 0);
+	    NULL, flags);
 
 out:
 	pn_free(&fpn);
@@ -3932,6 +3949,15 @@ fop_rename(
 	if (flags & FIGNORECASE &&
 	    ((vfs_has_feature(sdvp->v_vfsp, VFSFT_CASEINSENSITIVE) == 0 &&
 	    vfs_has_feature(sdvp->v_vfsp, VFSFT_NOCASESENSITIVE) == 0)))
+		return (EINVAL);
+
+	/*
+	 * A file system that doesn't know the RENAME_* flags would ignore
+	 * them and replace the target, so it must never see them.
+	 */
+	if ((flags & (RENAME_NOREPLACE | RENAME_EXCHANGE)) != 0 &&
+	    (vfs_has_feature(sdvp->v_vfsp, VFSFT_RENAMEFLAGS) == 0 ||
+	    vfs_has_feature(tdvp->v_vfsp, VFSFT_RENAMEFLAGS) == 0))
 		return (EINVAL);
 
 	VOPXID_MAP_CR(tdvp, cr);

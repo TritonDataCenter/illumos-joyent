@@ -196,6 +196,7 @@ extern long lx_recvmmsg();
 extern long lx_recvfrom();
 extern long lx_rename();
 extern long lx_renameat();
+extern long lx_renameat2();
 extern long lx_sched_getaffinity();
 extern long lx_sched_getparam();
 extern long lx_sched_getscheduler();

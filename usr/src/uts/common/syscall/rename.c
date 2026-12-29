@@ -42,17 +42,28 @@
 #include <sys/debug.h>
 #include <sys/file.h>
 #include <sys/fcntl.h>
+#include <sys/unistd.h>
 #include <c2/audit.h>
 
 /*
- * Rename a file relative to a given directory
+ * Rename a file relative to a given directory.  The flags are:
+ *
+ *	RENAME_NOREPLACE	fail with EEXIST if the target exists
+ *	RENAME_EXCHANGE		atomically exchange the two existing entries
+ *
+ * A file system has to opt in to these with VFSFT_RENAMEFLAGS; fop_rename()
+ * fails the request with EINVAL on any other.
  */
 int
-renameat(int ffd, char *from, int tfd, char *to)
+renameat2(int ffd, char *from, int tfd, char *to, uint_t flags)
 {
 	vnode_t *fstartvp = NULL;
 	vnode_t *tstartvp = NULL;
 	int error;
+
+	if ((flags & ~(RENAME_NOREPLACE | RENAME_EXCHANGE)) != 0 ||
+	    flags == (RENAME_NOREPLACE | RENAME_EXCHANGE))
+		return (set_errno(EINVAL));
 
 	if (from == NULL || to == NULL)
 		return (set_errno(EFAULT));
@@ -61,7 +72,8 @@ renameat(int ffd, char *from, int tfd, char *to)
 	if ((error = fgetstartvp(tfd, to, &tstartvp)) != 0)
 		goto out;
 
-	error = vn_renameat(fstartvp, from, tstartvp, to, UIO_USERSPACE);
+	error = vn_renameat(fstartvp, from, tstartvp, to, UIO_USERSPACE,
+	    (int)flags);
 
 out:
 	if (fstartvp != NULL)
@@ -71,6 +83,12 @@ out:
 	if (error)
 		return (set_errno(error));
 	return (0);
+}
+
+int
+renameat(int ffd, char *from, int tfd, char *to)
+{
+	return (renameat2(ffd, from, tfd, to, 0));
 }
 
 int

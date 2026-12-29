@@ -2047,6 +2047,7 @@ zil_replay_func_t *ztest_replay_vector[TX_MAX_TYPE] = {
 	ztest_replay_write,	/* TX_WRITE */
 	ztest_replay_truncate,	/* TX_TRUNCATE */
 	ztest_replay_setattr,	/* TX_SETATTR */
+	NULL,			/* TX_ACL_V0 */
 	NULL,			/* TX_ACL */
 	NULL,			/* TX_CREATE_ACL */
 	NULL,			/* TX_CREATE_ATTR */
@@ -2055,6 +2056,8 @@ zil_replay_func_t *ztest_replay_vector[TX_MAX_TYPE] = {
 	NULL,			/* TX_MKDIR_ATTR */
 	NULL,			/* TX_MKDIR_ACL_ATTR */
 	NULL,			/* TX_WRITE2 */
+	NULL,			/* 21 TX_SETSAXATTR in OpenZFS */
+	NULL,			/* TX_RENAME_EXCHANGE */
 };
 
 /*

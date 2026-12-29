@@ -120,6 +120,7 @@ ssize_t	pwrite(int, void *, size_t, off_t);
 ssize_t	read(int, void *, size_t);
 int	rename(char *, char *);
 int	renameat(int, char *, int, char *);
+int	renameat2(int, char *, int, char *, uint_t);
 void	rexit(int);
 int	semsys();
 int	setgid(gid_t);
@@ -528,7 +529,7 @@ struct sysent sysent[NSYSCALL] =
 	/* 73 */ SYSENT_CI("getpagesizes",	getpagesizes,	3),
 	/* 74 */ SYSENT_CI("rctlsys",		rctlsys,	6),
 	/* 75 */ SYSENT_2CI("sidsys",		sidsys,		4),
-	/* 76 */ SYSENT_LOADABLE(),			/* (was fsat) */
+	/* 76 */ SYSENT_CI("renameat2",		renameat2,	5),
 	/* 77 */ SYSENT_CI("lwp_park",		syslwp_park,	3),
 	/* 78 */ SYSENT_CL("sendfilev",		sendfilev,	5),
 	/* 79 */ SYSENT_CI("rmdir",		rmdir,		1),
@@ -897,7 +898,7 @@ struct sysent sysent32[NSYSCALL] =
 	/* 73 */ SYSENT_CI("getpagesizes",	getpagesizes32,	3),
 	/* 74 */ SYSENT_CI("rctlsys",		rctlsys,	6),
 	/* 75 */ SYSENT_2CI("sidsys",		sidsys,		4),
-	/* 76 */ SYSENT_LOADABLE32(),			/* (was fsat) */
+	/* 76 */ SYSENT_CI("renameat2",		renameat2,	5),
 	/* 77 */ SYSENT_CI("lwp_park",		syslwp_park,	3),
 	/* 78 */ SYSENT_CI("sendfilev",		sendfilev,	5),
 	/* 79 */ SYSENT_CI("rmdir",		rmdir,		1),

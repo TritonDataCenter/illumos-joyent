@@ -1974,7 +1974,8 @@ zil_itx_assign(zilog_t *zilog, itx_t *itx, dmu_tx_t *tx)
 	/*
 	 * Ensure the data of a renamed file is committed before the rename.
 	 */
-	if ((itx->itx_lr.lrc_txtype & ~TX_CI) == TX_RENAME)
+	if ((itx->itx_lr.lrc_txtype & ~TX_CI) == TX_RENAME ||
+	    (itx->itx_lr.lrc_txtype & ~TX_CI) == TX_RENAME_EXCHANGE)
 		zil_async_to_sync(zilog, itx->itx_oid);
 
 	if (spa_freeze_txg(zilog->zl_spa) != UINT64_MAX)

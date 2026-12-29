@@ -19,6 +19,7 @@
 /* From uts/common/syscall/rename.c */
 extern int rename(char *, char *);
 extern int renameat(int, char *, int, char *);
+extern int renameat2(int, char *, int, char *, uint_t);
 
 long
 lx_rename(char *p1, char *p2)
@@ -36,4 +37,20 @@ lx_renameat(int atfd1, char *p1, int atfd2, char *p2)
 		atfd2 = AT_FDCWD;
 
 	return (renameat(atfd1, p1, atfd2, p2));
+}
+
+/*
+ * RENAME_NOREPLACE and RENAME_EXCHANGE have the same values as on Linux.
+ * Anything else, such as RENAME_WHITEOUT, fails with EINVAL.
+ */
+long
+lx_renameat2(int atfd1, char *p1, int atfd2, char *p2, uint_t flags)
+{
+	if (atfd1 == LX_AT_FDCWD)
+		atfd1 = AT_FDCWD;
+
+	if (atfd2 == LX_AT_FDCWD)
+		atfd2 = AT_FDCWD;
+
+	return (renameat2(atfd1, p1, atfd2, p2, flags));
 }

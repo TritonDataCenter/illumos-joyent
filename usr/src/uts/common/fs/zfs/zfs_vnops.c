@@ -3911,6 +3911,51 @@ zfs_rename_lock(znode_t *szp, znode_t *tdzp, znode_t *sdzp, zfs_zlock_t **zlpp)
 }
 
 /*
+ * Exchange the entries of szp and tzp, whose names are locked by sdl and tdl.
+ * It all happens in one transaction, so nobody can see it half done, not even
+ * after a crash.  The links are moved with ZRENAMING, which leaves the link
+ * counts of szp and tzp alone.
+ */
+static int
+zfs_rename_exchange(zfs_dirlock_t *sdl, znode_t *szp, zfs_dirlock_t *tdl,
+    znode_t *tzp, dmu_tx_t *tx, int zflg)
+{
+	zfsvfs_t	*zfsvfs = szp->z_zfsvfs;
+	int		error;
+
+	error = zfs_link_destroy(sdl, szp, tx, ZRENAMING, NULL);
+	if (error != 0)
+		return (error);
+
+	error = zfs_link_destroy(tdl, tzp, tx, zflg | ZRENAMING, NULL);
+	if (error != 0) {
+		/*
+		 * Put the source entry back.  We removed it in this same
+		 * transaction, so there is room for it.
+		 */
+		VERIFY0(zfs_link_create(sdl, szp, tx, ZRENAMING));
+		return (error);
+	}
+
+	szp->z_pflags |= ZFS_AV_MODIFIED;
+	if (tdl->dl_dzp->z_pflags & ZFS_PROJINHERIT)
+		szp->z_pflags |= ZFS_PROJINHERIT;
+	VERIFY0(sa_update(szp->z_sa_hdl, SA_ZPL_FLAGS(zfsvfs),
+	    (void *)&szp->z_pflags, sizeof (uint64_t), tx));
+
+	tzp->z_pflags |= ZFS_AV_MODIFIED;
+	if (sdl->dl_dzp->z_pflags & ZFS_PROJINHERIT)
+		tzp->z_pflags |= ZFS_PROJINHERIT;
+	VERIFY0(sa_update(tzp->z_sa_hdl, SA_ZPL_FLAGS(zfsvfs),
+	    (void *)&tzp->z_pflags, sizeof (uint64_t), tx));
+
+	VERIFY0(zfs_link_create(tdl, szp, tx, ZRENAMING));
+	VERIFY0(zfs_link_create(sdl, tzp, tx, ZRENAMING));
+
+	return (0);
+}
+
+/*
  * Move an entry from the provided source directory to the target
  * directory.  Change the entry name as indicated.
  *
@@ -3920,7 +3965,7 @@ zfs_rename_lock(znode_t *szp, znode_t *tdzp, znode_t *sdzp, zfs_zlock_t **zlpp)
  *		tnm	- New entry name.
  *		cr	- credentials of caller.
  *		ct	- caller context
- *		flags	- case flags
+ *		flags	- case flags, RENAME_NOREPLACE or RENAME_EXCHANGE
  *
  *	RETURN:	0 on success, error code on failure.
  *
@@ -3944,6 +3989,7 @@ zfs_rename(vnode_t *sdvp, char *snm, vnode_t *tdvp, char *tnm, cred_t *cr,
 	int		error = 0, rm_err = 0;
 	int		zflg = 0;
 	boolean_t	waited = B_FALSE;
+	boolean_t	exchange = (flags & RENAME_EXCHANGE) != 0;
 
 	ZFS_ENTER(zfsvfs);
 	ZFS_VERIFY_ZP(sdzp);
@@ -4018,6 +4064,8 @@ top:
 			 * and perform no other action."
 			 */
 			ZFS_EXIT(zfsvfs);
+			if (flags & RENAME_NOREPLACE)
+				return (SET_ERROR(EEXIST));
 			return (0);
 		}
 		/*
@@ -4118,6 +4166,41 @@ top:
 		goto out;
 	}
 
+	if (tzp != NULL && (flags & RENAME_NOREPLACE)) {
+		error = SET_ERROR(EEXIST);
+		goto out;
+	}
+
+	if (exchange) {
+		if (tzp == NULL) {
+			error = SET_ERROR(ENOENT);
+			goto out;
+		}
+
+		/* The target moves too, so the same rules apply to it. */
+		if (sdzp->z_pflags & ZFS_PROJINHERIT &&
+		    sdzp->z_projid != tzp->z_projid) {
+			error = SET_ERROR(EXDEV);
+			goto out;
+		}
+
+		if (vn_ismntpt(ZTOV(szp)) || vn_ismntpt(ZTOV(tzp))) {
+			error = SET_ERROR(EBUSY);
+			goto out;
+		}
+
+		/*
+		 * Two directories with different parents would need two walks
+		 * of zfs_rename_lock(), whose locks can overlap.  That could
+		 * deadlock against another rename, so it isn't supported.
+		 */
+		if (sdzp != tdzp && ZTOV(szp)->v_type == VDIR &&
+		    ZTOV(tzp)->v_type == VDIR) {
+			error = SET_ERROR(EINVAL);
+			goto out;
+		}
+	}
+
 	/*
 	 * Must have write access at the source to remove the old entry
 	 * and write access at the target to create the new entry.
@@ -4128,12 +4211,23 @@ top:
 	if (error = zfs_zaccess_rename(sdzp, szp, tdzp, tzp, cr))
 		goto out;
 
+	/* In an exchange, also for moving the target to the source. */
+	if (exchange &&
+	    (error = zfs_zaccess_rename(tdzp, tzp, sdzp, NULL, cr)) != 0)
+		goto out;
+
 	if (ZTOV(szp)->v_type == VDIR) {
 		/*
 		 * Check to make sure rename is valid.
 		 * Can't do a move like this: /usr/a/b to /usr/a/b/c/d
 		 */
 		if (error = zfs_rename_lock(szp, tdzp, sdzp, &zl))
+			goto out;
+	} else if (exchange && ZTOV(tzp)->v_type == VDIR) {
+		/*
+		 * Likewise for the target, which moves to the source directory.
+		 */
+		if (error = zfs_rename_lock(tzp, sdzp, tdzp, &zl))
 			goto out;
 	}
 
@@ -4142,9 +4236,12 @@ top:
 	 */
 	if (tzp) {
 		/*
-		 * Source and target must be the same type.
+		 * Source and target must be the same type, unless they are
+		 * exchanged.
 		 */
-		if (ZTOV(szp)->v_type == VDIR) {
+		if (exchange) {
+			/* any two types will do */
+		} else if (ZTOV(szp)->v_type == VDIR) {
 			if (ZTOV(tzp)->v_type != VDIR) {
 				error = SET_ERROR(ENOTDIR);
 				goto out;
@@ -4167,7 +4264,9 @@ top:
 	}
 
 	vnevent_pre_rename_src(ZTOV(szp), sdvp, snm, ct);
-	if (tzp)
+	if (exchange)
+		vnevent_pre_rename_src(ZTOV(tzp), tdvp, tnm, ct);
+	else if (tzp)
 		vnevent_pre_rename_dest(ZTOV(tzp), tdvp, tnm, ct);
 
 	/*
@@ -4176,12 +4275,14 @@ top:
 	 */
 	if (tdvp != sdvp) {
 		vnevent_pre_rename_dest_dir(tdvp, ZTOV(szp), tnm, ct);
+		if (exchange)
+			vnevent_pre_rename_dest_dir(sdvp, ZTOV(tzp), snm, ct);
 	}
 
 	tx = dmu_tx_create(zfsvfs->z_os);
 	dmu_tx_hold_sa(tx, szp->z_sa_hdl, B_FALSE);
 	dmu_tx_hold_sa(tx, sdzp->z_sa_hdl, B_FALSE);
-	dmu_tx_hold_zap(tx, sdzp->z_id, FALSE, snm);
+	dmu_tx_hold_zap(tx, sdzp->z_id, exchange ? TRUE : FALSE, snm);
 	dmu_tx_hold_zap(tx, tdzp->z_id, TRUE, tnm);
 	if (sdzp != tdzp) {
 		dmu_tx_hold_sa(tx, tdzp->z_sa_hdl, B_FALSE);
@@ -4216,6 +4317,30 @@ top:
 		dmu_tx_abort(tx);
 		ZFS_EXIT(zfsvfs);
 		return (error);
+	}
+
+	if (exchange) {
+		error = zfs_rename_exchange(sdl, szp, tdl, tzp, tx, zflg);
+		if (error == 0) {
+			zfs_log_rename_exchange(zilog, tx, TX_RENAME_EXCHANGE |
+			    (flags & FIGNORECASE ? TX_CI : 0), sdzp,
+			    sdl->dl_name, tdzp, tdl->dl_name, szp, tzp);
+
+			/*
+			 * Update path information for both vnodes
+			 */
+			vn_renamepath(tdvp, ZTOV(szp), tnm, strlen(tnm));
+			vn_renamepath(sdvp, ZTOV(tzp), snm, strlen(snm));
+		}
+		dmu_tx_commit(tx);
+
+		if (error == 0) {
+			vnevent_rename_src(ZTOV(szp), sdvp, snm, ct);
+			vnevent_rename_dest_dir(tdvp, ZTOV(szp), tnm, ct);
+			vnevent_rename_src(ZTOV(tzp), tdvp, tnm, ct);
+			vnevent_rename_dest_dir(sdvp, ZTOV(tzp), snm, ct);
+		}
+		goto out;
 	}
 
 	if (tzp)	/* Attempt to remove the existing target */

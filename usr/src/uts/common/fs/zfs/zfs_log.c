@@ -476,6 +476,22 @@ zfs_log_rename(zilog_t *zilog, dmu_tx_t *tx, uint64_t txtype,
 }
 
 /*
+ * Handles TX_RENAME_EXCHANGE transactions.  The record is an lr_rename_t.
+ * zil_itx_assign() makes sure that the earlier changes to szp are committed
+ * before it; in an exchange the same has to hold for tzp.
+ */
+void
+zfs_log_rename_exchange(zilog_t *zilog, dmu_tx_t *tx, uint64_t txtype,
+    znode_t *sdzp, char *sname, znode_t *tdzp, char *dname, znode_t *szp,
+    znode_t *tzp)
+{
+	if (!zilog->zl_replay)
+		zil_async_to_sync(zilog, tzp->z_id);
+
+	zfs_log_rename(zilog, tx, txtype, sdzp, sname, tdzp, dname, szp);
+}
+
+/*
  * Handles TX_WRITE transactions.
  */
 ssize_t zfs_immediate_write_sz = 32768;

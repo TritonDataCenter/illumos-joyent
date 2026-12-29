@@ -50,6 +50,9 @@ user = root
 [/opt/os-tests/tests/lwp_mutex_wakeup.32]
 [/opt/os-tests/tests/lwp_mutex_wakeup.64]
 
+[/opt/os-tests/tests/renameat2.32]
+[/opt/os-tests/tests/renameat2.64]
+
 [/opt/os-tests/tests/statvfs.32]
 [/opt/os-tests/tests/statvfs.64]
 [/opt/os-tests/tests/syncfs.32]
