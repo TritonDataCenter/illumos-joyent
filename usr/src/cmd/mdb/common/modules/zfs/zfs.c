@@ -517,6 +517,8 @@ zfs_params(uintptr_t addr, uint_t flags, int argc, const mdb_arg_t *argv)
 		"zfs_vdev_cache_max",
 		"zfs_vdev_cache_size",
 		"zfs_vdev_max_active",
+		"zfs_vdev_nia_credit",
+		"zfs_vdev_nia_delay",
 		"zfs_vdev_queue_depth_pct",
 		"zfs_vdev_read_gap_limit",
 		"zfs_vdev_removal_max_active",
