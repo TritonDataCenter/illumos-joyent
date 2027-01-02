@@ -543,6 +543,15 @@ repoll:
 					    != 0) {
 						ps->ps_flags &=
 						    ~POLLSTATE_ULFAIL;
+						/*
+						 * The state of this fd is
+						 * unknown and no wakeup has
+						 * been arranged for it, so
+						 * the outermost poller must
+						 * scan again soon.
+						 */
+						ps->ps_pc_stack[0]->pc_flag |=
+						    PC_RESCAN;
 						continue;
 					} else {
 						fdcnt++;
@@ -1086,7 +1095,9 @@ dpwrite(dev_t dev, struct uio *uiop, cred_t *credp)
 	 * pollcache links.
 	 */
 	if (fds_added) {
+		mutex_enter(&pcp->pc_wake_lock);
 		cv_broadcast(&pcp->pc_cv);
+		mutex_exit(&pcp->pc_wake_lock);
 		pcache_wake_parents(pcp);
 	}
 	pollstate_exit(pcp);
@@ -1372,7 +1383,12 @@ dpioctl(dev_t dev, int cmd, intptr_t arg, int mode, cred_t *credp, int *rvalp)
 
 		VERIFY(pollstate_enter(pcp) == PSE_SUCCESS);
 		for (;;) {
-			pcp->pc_flag &= ~PC_POLLWAKE;
+			hrtime_t wait = deadline;
+
+			pcp->pc_flag &= ~(PC_POLLWAKE | PC_RESCAN);
+			mutex_enter(&pcp->pc_wake_lock);
+			pcp->pc_child_wake = B_FALSE;
+			mutex_exit(&pcp->pc_wake_lock);
 
 			/*
 			 * Mark all child pcachelinks as stale.
@@ -1403,8 +1419,23 @@ dpioctl(dev_t dev, int cmd, intptr_t arg, int mode, cred_t *credp, int *rvalp)
 				break;
 			}
 
-			error = cv_timedwait_sig_hrtime(&pcp->pc_cv,
-			    &pcp->pc_lock, deadline);
+			/*
+			 * If an fd was skipped because its lock was busy, scan
+			 * again after at most 1 ms.  Do not do so right away:
+			 * the holder of that lock may be in pollwakeup(),
+			 * waiting for the pc_lock that we hold.  Sleeping
+			 * releases it, and then that wakeup wakes us.
+			 */
+			if (pcp->pc_flag & PC_RESCAN) {
+				hrtime_t rescan = gethrtime() + MSEC2NSEC(1);
+
+				if (deadline < 0 || rescan < deadline)
+					wait = rescan;
+			}
+
+			error = pcache_wait(pcp, wait);
+			if (error < 0 && wait != deadline)
+				continue;
 
 			/*
 			 * If we were awakened by a signal or timeout then

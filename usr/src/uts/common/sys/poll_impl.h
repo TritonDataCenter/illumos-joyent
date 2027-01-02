@@ -257,6 +257,8 @@ struct pollcache {
 	int		pc_mapstart;	/* where search start, devpoll only */
 	pcachelink_t	*pc_parents;	/* linked list of epoll parents */
 	pcachelink_t	*pc_children;	/* linked list of epoll children */
+	kmutex_t	pc_wake_lock;	/* held to signal or sleep on pc_cv */
+	boolean_t	pc_child_wake;	/* child fired, see pcache_wait() */
 };
 
 /* pc_flag */
@@ -269,6 +271,7 @@ struct pollcache {
  * disregard the other fields, as it is not a pollcache.
  */
 #define	PC_PORTFS	0x08
+#define	PC_RESCAN	0x10	/* nested scan skipped a busy fd */
 
 #if defined(_KERNEL)
 /*
@@ -336,6 +339,7 @@ extern void pcache_destroy(pollcache_t *);
  *  pcache_update_xref	update cross ref (from polldat back to cacheset) info
  *  pcache_clean_entry	cleanup an entry in pcache and more...
  *  pcache_wake_parents	wake linked parent pollcaches
+ *  pcache_wait		sleep until woken directly or by a child pollcache
  */
 extern polldat_t *pcache_lookup_fd(pollcache_t *, int);
 extern polldat_t *pcache_alloc_fd(int);
@@ -346,6 +350,7 @@ extern void pcache_grow_map(pollcache_t *, int);
 extern void pcache_update_xref(pollcache_t *, int, ssize_t, int);
 extern void pcache_clean_entry(pollstate_t *, int);
 extern void pcache_wake_parents(pollcache_t *);
+extern int pcache_wait(pollcache_t *, hrtime_t);
 
 /*
  * pcacheset interfaces:
