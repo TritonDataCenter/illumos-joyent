@@ -583,6 +583,9 @@ extern int linkat(int, const char *, int, const char *, int);
 extern ssize_t readlinkat(int, const char *_RESTRICT_KYWD,
 	char *_RESTRICT_KYWD, size_t);
 extern int renameat(int, const char *, int, const char *);
+#if !defined(_STRICT_POSIX)
+extern int renameat2(int, const char *, int, const char *, unsigned int);
+#endif
 extern int symlinkat(const char *, int, const char *);
 extern int unlinkat(int, const char *, int);
 #endif	/* !defined(__XOPEN_OR_POSIX) || defined(_ATFILE_SOURCE)... */

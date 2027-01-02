@@ -47,6 +47,7 @@
 #include <sys/acl.h>
 #include <sys/atomic.h>
 #include <sys/cred.h>
+#include <sys/unistd.h>
 
 /*
  * Functions to replay ZFS intent log (ZIL) records
@@ -645,6 +646,8 @@ zfs_replay_rename(void *arg1, void *arg2, boolean_t byteswap)
 
 	if (lr->lr_common.lrc_txtype & TX_CI)
 		vflg |= FIGNORECASE;
+	if ((lr->lr_common.lrc_txtype & ~TX_CI) == TX_RENAME_EXCHANGE)
+		vflg |= RENAME_EXCHANGE;
 
 	error = VOP_RENAME(ZTOV(sdzp), sname, ZTOV(tdzp), tname, kcred,
 	    NULL, vflg);
@@ -994,4 +997,6 @@ zil_replay_func_t *zfs_replay_vector[TX_MAX_TYPE] = {
 	zfs_replay_create,	/* TX_MKDIR_ATTR */
 	zfs_replay_create_acl,	/* TX_MKDIR_ACL_ATTR */
 	zfs_replay_write2,	/* TX_WRITE2 */
+	zfs_replay_error,	/* 21 TX_SETSAXATTR in OpenZFS */
+	zfs_replay_rename,	/* TX_RENAME_EXCHANGE */
 };

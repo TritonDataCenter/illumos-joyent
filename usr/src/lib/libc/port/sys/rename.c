@@ -36,6 +36,13 @@ renameat(int oldfd, const char *oldname, int newfd, const char *newname)
 	return (syscall(SYS_renameat, oldfd, oldname, newfd, newname));
 }
 
+int
+renameat2(int oldfd, const char *oldname, int newfd, const char *newname,
+    unsigned int flags)
+{
+	return (syscall(SYS_renameat2, oldfd, oldname, newfd, newname, flags));
+}
+
 #pragma weak _rename = rename
 int
 rename(const char *oldname, const char *newname)

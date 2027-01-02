@@ -186,6 +186,7 @@ link path=usr/share/man/man2/readlinkat.2 target=readlink.2
 link path=usr/share/man/man2/readv.2 target=read.2
 file path=usr/share/man/man2/rename.2
 link path=usr/share/man/man2/renameat.2 target=rename.2
+link path=usr/share/man/man2/renameat2.2 target=rename.2
 file path=usr/share/man/man2/resolvepath.2
 file path=usr/share/man/man2/rmdir.2
 link path=usr/share/man/man2/sbrk.2 target=brk.2

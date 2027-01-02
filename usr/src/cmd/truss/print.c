@@ -3226,6 +3226,33 @@ prt_crf(private_t *pri, int raw, long val)
 }
 
 /*
+ * Print renameat2() flags.
+ */
+void
+prt_rnf(private_t *pri, int raw, long val)
+{
+	int first = 1;
+
+	if (val == 0) {
+		outstring(pri, "0");
+		return;
+	}
+	if (raw != 0 || (val & ~(RENAME_NOREPLACE | RENAME_EXCHANGE)) != 0) {
+		prt_hex(pri, 0, val);
+		return;
+	}
+
+	if (val & RENAME_NOREPLACE) {
+		outstring(pri, "|RENAME_NOREPLACE" + first);
+		first = 0;
+	}
+	if (val & RENAME_EXCHANGE) {
+		outstring(pri, "|RENAME_EXCHANGE" + first);
+		first = 0;
+	}
+}
+
+/*
  * Array of pointers to print functions, one for each format.
  */
 void (* const Print[])() = {
@@ -3338,5 +3365,6 @@ void (* const Print[])() = {
 	prt_srf,	/* SRF -- print send*()/recv*() flags */
 	prt_fds,	/* FDS -- print fdsync() flags */
 	prt_crf,	/* CRF -- print close_range() flags */
+	prt_rnf,	/* RNF -- print renameat2() flags */
 	prt_dec,	/* HID -- hidden argument, make this the last one */
 };

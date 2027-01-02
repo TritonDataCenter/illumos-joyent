@@ -1043,6 +1043,7 @@ audit_setfsat_path(int argnum)
 		break;
 	case SYS_linkat:
 	case SYS_renameat:
+	case SYS_renameat2:
 		if (argnum == 3)
 			fd = uap->arg3;
 		else

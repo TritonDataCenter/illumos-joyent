@@ -4,9 +4,9 @@
 .\" The contents of this file are subject to the terms of the Common Development and Distribution License (the "License").  You may not use this file except in compliance with the License.
 .\" You can obtain a copy of the license at usr/src/OPENSOLARIS.LICENSE or http://www.opensolaris.org/os/licensing.  See the License for the specific language governing permissions and limitations under the License.
 .\" When distributing Covered Code, include this CDDL HEADER in each file and include the License file at usr/src/OPENSOLARIS.LICENSE.  If applicable, add the following below this CDDL HEADER, with the fields enclosed by brackets "[]" replaced with your own identifying information: Portions Copyright [yyyy] [name of copyright owner]
-.TH RENAME 2 "Sep 29, 2020"
+.TH RENAME 2 "Dec 28, 2026"
 .SH NAME
-rename, renameat \- change the name of a file
+rename, renameat, renameat2 \- change the name of a file
 .SH SYNOPSIS
 .nf
 #include <stdio.h>
@@ -20,6 +20,14 @@ rename, renameat \- change the name of a file
 
 \fBint\fR \fBrenameat\fR(\fBint\fR \fIfromfd\fR, \fBconst char *\fR\fIold\fR, \fBint\fR \fItofd\fR,
      \fBconst char *\fR\fInew\fR);
+.fi
+
+.LP
+.nf
+#include <unistd.h>
+
+\fBint\fR \fBrenameat2\fR(\fBint\fR \fIfromfd\fR, \fBconst char *\fR\fIold\fR, \fBint\fR \fItofd\fR,
+     \fBconst char *\fR\fInew\fR, \fBunsigned int\fR \fIflags\fR);
 .fi
 
 .SS "XPG3"
@@ -44,6 +52,33 @@ resolved relative to the \fItofd\fR argument.  If either \fIfromfd\fR or
 \fItofd\fR have the value \fBAT_FDCWD\fR, defined in <\fBfcntl.h\fR>, and their
 respective paths are relative, the path is resolved relative to the current
 working directory.
+.sp
+.LP
+The \fBrenameat2()\fR function is the same as \fBrenameat()\fR if \fIflags\fR
+is \fB0\fR.  Otherwise \fIflags\fR is one of:
+.sp
+.ne 2
+.na
+\fB\fBRENAME_NOREPLACE\fR\fR
+.ad
+.RS 20n
+Fail with \fBEEXIST\fR if \fInew\fR exists, instead of replacing it.
+.RE
+
+.sp
+.ne 2
+.na
+\fB\fBRENAME_EXCHANGE\fR\fR
+.ad
+.RS 20n
+Atomically exchange \fIold\fR and \fInew\fR.  Both must exist.  They can be of
+different types, but two directories can only be exchanged if they are in the
+same parent directory.
+.RE
+
+.sp
+.LP
+These flags are only supported on ZFS file systems.
 .sp
 .LP
 Current implementation restrictions will cause the \fBrenameat()\fR function to
@@ -327,7 +362,39 @@ The links named by \fIold\fR and \fInew\fR are on different file systems.
 
 .sp
 .LP
-The \fBrenameat()\fR function will fail if:
+The \fBrenameat2()\fR function will also fail if:
+.sp
+.ne 2
+.na
+\fB\fBEEXIST\fR\fR
+.ad
+.RS 11n
+\fIflags\fR is \fBRENAME_NOREPLACE\fR and \fInew\fR exists.
+.RE
+
+.sp
+.ne 2
+.na
+\fB\fBEINVAL\fR\fR
+.ad
+.RS 11n
+\fIflags\fR is not valid or not supported by the file system; or \fIflags\fR is
+\fBRENAME_EXCHANGE\fR and \fIold\fR and \fInew\fR are directories with
+different parents, or one of them is an ancestor of the other.
+.RE
+
+.sp
+.ne 2
+.na
+\fB\fBENOENT\fR\fR
+.ad
+.RS 11n
+\fIflags\fR is \fBRENAME_EXCHANGE\fR and \fInew\fR does not exist.
+.RE
+
+.sp
+.LP
+The \fBrenameat()\fR and \fBrenameat2()\fR functions will fail if:
 .sp
 .ne 2
 .na

@@ -149,7 +149,8 @@ extern "C" {
 #define	SRF	106		/* send*(), recv() flags */
 #define	FDS	107		/* fdsync flags */
 #define	CRF	108		/* close_range flags */
-#define	HID	109		/* hidden argument, don't print */
+#define	RNF	109		/* renameat2 flags */
+#define	HID	110		/* hidden argument, don't print */
 				/* make sure HID is always the last member */
 
 /*

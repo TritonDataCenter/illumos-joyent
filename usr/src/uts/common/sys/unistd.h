@@ -419,6 +419,10 @@ extern "C" {
 /* Flags for close_range() */
 #define	CLOSE_RANGE_CLOEXEC	(1 << 0) /* Set FD_CLOEXEC, do not close */
 #define	CLOSE_RANGE_CLOFORK	(1 << 1) /* Set FD_CLOFORK, do not close */
+
+/* Flags for renameat2(), also passed to VOP_RENAME() */
+#define	RENAME_NOREPLACE	(1 << 0) /* Fail if the target exists */
+#define	RENAME_EXCHANGE		(1 << 1) /* Atomically exchange the two */
 #endif /* !_STRICT_POSIX */
 
 #ifdef	__cplusplus

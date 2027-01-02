@@ -78,6 +78,7 @@
 #include <sys/dsl_deleg.h>
 #include <sys/mount.h>
 #include <sys/sunddi.h>
+#include <sys/unistd.h>
 
 #include "zfs_namecheck.h"
 
@@ -619,6 +620,10 @@ zfsctl_snapdir_rename(vnode_t *sdvp, char *snm, vnode_t *tdvp, char *tnm,
 	char from[ZFS_MAX_DATASET_NAME_LEN], to[ZFS_MAX_DATASET_NAME_LEN];
 	char real[ZFS_MAX_DATASET_NAME_LEN], fsname[ZFS_MAX_DATASET_NAME_LEN];
 	int err;
+
+	/* Snapshots can be neither exchanged nor replaced. */
+	if (flags & (RENAME_NOREPLACE | RENAME_EXCHANGE))
+		return (SET_ERROR(EINVAL));
 
 	zfsvfs = sdvp->v_vfsp->vfs_data;
 	ZFS_ENTER(zfsvfs);

@@ -364,7 +364,7 @@ aui_null,	AUE_NULL,	aus_null,	/* 74 rctlsys */
 		auf_null,	0,
 aui_null,	AUE_NULL,	aus_null,	/* 75 sidsys */
 		auf_null,	0,
-aui_null,	AUE_NULL,	aus_null,	/* 76 (loadable) was fsat */
+aui_null,	AUE_RENAME,	aus_null,	/* 76 renameat2 */
 		auf_null,	0,
 aui_null,	AUE_NULL,	aus_null,	/* 77 syslwp_park */
 		auf_null,	0,

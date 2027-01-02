@@ -299,7 +299,7 @@ const struct systable systable[] = {
 {"getpagesizes", 2, DEC, NOV, HEX, DEC},			/*  73 */
 {"rctlsys",	6, DEC, NOV, RSC, STG, HEX, HEX, DEC, DEC},	/*  74 */
 {"sidsys",	4, UNS, UNS, DEC, DEC, DEC, DEC},		/*  75 */
-{ NULL,		8, HEX, HEX, HEX, HEX, HEX, HEX, HEX, HEX, HEX, HEX},
+{"renameat2",	5, DEC, NOV, ATC, STG, ATC, STG, RNF},		/*  76 */
 {"lwp_park",	3, DEC, NOV, DEC, HEX, DEC},			/*  77 */
 {"sendfilev",	5, DEC, NOV, DEC, DEC, HEX, DEC, HEX},		/*  78 */
 {"rmdir",	1, DEC, NOV, STG},				/*  79 */

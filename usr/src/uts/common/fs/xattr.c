@@ -123,6 +123,7 @@
 #include <sys/mutex.h>
 #include <fs/fs_subr.h>
 #include <sys/kidmap.h>
+#include <sys/unistd.h>
 
 typedef struct {
 	gfs_file_t	xattr_gfs_private;
@@ -1266,8 +1267,12 @@ xattr_dir_rename(vnode_t *sdvp, char *snm, vnode_t *tdvp, char *tnm,
 	vnode_t *spvp, *tpvp;
 	int error;
 
-	if (is_sattr_name(snm) || is_sattr_name(tnm))
+	if (is_sattr_name(snm) || is_sattr_name(tnm)) {
+		/* This copies the attributes, so it can't honor these. */
+		if (flags & (RENAME_NOREPLACE | RENAME_EXCHANGE))
+			return (EINVAL);
 		return (xattr_copy(sdvp, snm, tdvp, tnm, cr, ct));
+	}
 	/*
 	 * We know that sdvp is a GFS dir, or we wouldn't be here.
 	 * Get the real unnamed directory.

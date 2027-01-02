@@ -203,6 +203,7 @@ extern "C" {
 	 *	idmap_reg(...)		:: sidsys(1, ...)
 	 *	idmap_unreg(...)	:: sidsys(2, ...)
 	 */
+#define	SYS_renameat2	76
 #define	SYS_lwp_park	77
 	/*
 	 * subcodes:
