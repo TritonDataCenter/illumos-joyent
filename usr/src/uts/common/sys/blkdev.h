@@ -101,6 +101,7 @@ struct bd_xfer {
 };
 
 #define	BD_XFER_POLL		(1U << 0)	/* no interrupts (dump) */
+#define	BD_XFER_SLOW_DONE	(1U << 1)	/* avoid bd_xfer_done_intr() */
 
 struct bd_drive {
 	uint32_t		d_qsize;
@@ -236,6 +237,7 @@ bd_handle_t	bd_alloc_handle(void *, bd_ops_t *, ddi_dma_attr_t *, int);
 void		bd_free_handle(bd_handle_t);
 const char	*bd_address(bd_handle_t);
 void		bd_xfer_done(bd_xfer_t *, int);
+void		bd_xfer_done_intr(bd_xfer_t *, int);
 void		bd_error(bd_xfer_t *, int);
 void		bd_mod_init(struct dev_ops *);
 void		bd_mod_fini(struct dev_ops *);
