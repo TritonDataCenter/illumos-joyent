@@ -20986,8 +20986,12 @@ sd_send_scsi_UNMAP_issue(dev_t dev, sd_ssc_t *ssc, const dkioc_free_list_t *dfl)
 	    &part_off_sysblks, NULL, NULL, (void *)SD_PATH_DIRECT);
 	if (rval != 0)
 		goto out;
-	part_off = SD_SYSBLOCKS2BYTES(part_off_sysblks);
-	part_len = SD_SYSBLOCKS2BYTES(part_len_sysblks);
+	part_off = part_off_sysblks * un->un_sys_blocksize;
+	part_len = part_len_sysblks * un->un_sys_blocksize;
+
+	DTRACE_PROBE3(partinfo, uint32_t, un->un_sys_blocksize,
+	    uint32_t, un->un_tgt_blocksize,
+	    uint32_t, un->un_phy_blocksize);
 
 	ASSERT(un->un_blk_lim.lim_max_unmap_lba_cnt != 0);
 	ASSERT(un->un_blk_lim.lim_max_unmap_descr_cnt != 0);
