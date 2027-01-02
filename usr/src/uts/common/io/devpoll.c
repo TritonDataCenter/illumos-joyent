@@ -288,6 +288,8 @@ retry:
 		pollhead_t *php = NULL;
 		short revent = 0;
 		uf_entry_gen_t gen;
+		uint64_t wgen;
+		int events;
 		int fd;
 
 		/*
@@ -425,6 +427,8 @@ repoll:
 			 * poll routine to change. May want to revisit
 			 * the tradeoff later.
 			 */
+			wgen = pcp->pc_wake_gen;
+			events = pdp->pd_events;
 			curthread->t_pollcache = pcp;
 			error = VOP_POLL(fp->f_vnode, pdp->pd_events, 0,
 			    &revent, &php, NULL);
@@ -453,6 +457,18 @@ repoll:
 			releasef(fd);
 			if (error != 0) {
 				break;
+			}
+
+			/*
+			 * VOP_POLL may have dropped pc_lock.  If the entry was
+			 * changed or removed meanwhile, or another thread took
+			 * its POLLONESHOT event, the result is not ours to
+			 * report.  Look at the entry again.
+			 */
+			if (pdp->pd_events != events || pdp->pd_fp != fp) {
+				php = NULL;
+				revent = 0;
+				goto repoll;
 			}
 
 			/*
@@ -543,6 +559,15 @@ repoll:
 					    != 0) {
 						ps->ps_flags &=
 						    ~POLLSTATE_ULFAIL;
+						/*
+						 * The state of this fd is
+						 * unknown and no wakeup has
+						 * been arranged for it, so
+						 * this thread must scan again
+						 * soon.
+						 */
+						ps->ps_flags |=
+						    POLLSTATE_RESCAN;
 						continue;
 					} else {
 						fdcnt++;
@@ -597,9 +622,15 @@ repoll:
 				 * this case, we just treat the driver as
 				 * "noncachable" and not clearing the bit
 				 * in bitmap.
+				 *
+				 * If VOP_POLL dropped pc_lock, another scanner
+				 * may have cleared PC_POLLWAKE, so check
+				 * pc_wake_gen too.  pollnotify() advances it
+				 * with pc_lock held, so no pc_wake_lock here.
 				 */
 				if ((pdp->pd_php != NULL) &&
-				    ((pcp->pc_flag & PC_POLLWAKE) == 0)) {
+				    ((pcp->pc_flag & PC_POLLWAKE) == 0) &&
+				    pcp->pc_wake_gen == wgen) {
 					BT_CLEAR(pcp->pc_bitmap, fd);
 				}
 				if (pdp->pd_php == NULL) {
@@ -1086,7 +1117,10 @@ dpwrite(dev_t dev, struct uio *uiop, cred_t *credp)
 	 * pollcache links.
 	 */
 	if (fds_added) {
+		mutex_enter(&pcp->pc_wake_lock);
+		pcp->pc_wake_gen++;
 		cv_broadcast(&pcp->pc_cv);
+		mutex_exit(&pcp->pc_wake_lock);
 		pcache_wake_parents(pcp);
 	}
 	pollstate_exit(pcp);
@@ -1372,7 +1406,12 @@ dpioctl(dev_t dev, int cmd, intptr_t arg, int mode, cred_t *credp, int *rvalp)
 
 		VERIFY(pollstate_enter(pcp) == PSE_SUCCESS);
 		for (;;) {
+			hrtime_t wait = deadline;
+			uint64_t gen;
+			boolean_t raced;
+
 			pcp->pc_flag &= ~PC_POLLWAKE;
+			ps->ps_flags &= ~POLLSTATE_RESCAN;
 
 			/*
 			 * Mark all child pcachelinks as stale.
@@ -1381,13 +1420,24 @@ dpioctl(dev_t dev, int cmd, intptr_t arg, int mode, cred_t *credp, int *rvalp)
 			 */
 			pcachelink_mark_stale(pcp);
 
+			mutex_enter(&pcp->pc_wake_lock);
+			gen = pcp->pc_wake_gen;
+			mutex_exit(&pcp->pc_wake_lock);
+
 			error = dp_pcache_poll(dpep, ps->ps_dpbuf,
 			    pcp, nfds, &fdcnt);
 			if (fdcnt > 0 || error != 0)
 				break;
 
-			/* Purge still-stale child pcachelinks */
-			pcachelink_purge_stale(pcp);
+			/*
+			 * Purge still-stale child pcachelinks, unless another
+			 * thread may have marked them during our scan.
+			 */
+			mutex_enter(&pcp->pc_wake_lock);
+			raced = (pcp->pc_wake_gen != gen);
+			mutex_exit(&pcp->pc_wake_lock);
+			if (!raced)
+				pcachelink_purge_stale(pcp);
 
 			/*
 			 * A pollwake has happened since we polled cache.
@@ -1403,8 +1453,23 @@ dpioctl(dev_t dev, int cmd, intptr_t arg, int mode, cred_t *credp, int *rvalp)
 				break;
 			}
 
-			error = cv_timedwait_sig_hrtime(&pcp->pc_cv,
-			    &pcp->pc_lock, deadline);
+			/*
+			 * If an fd was skipped because its lock was busy, scan
+			 * again after at most 1 ms.  Do not do so right away:
+			 * the holder of that lock may be in pollwakeup(),
+			 * waiting for the pc_lock that we hold.  Sleeping
+			 * releases it, and then that wakeup wakes us.
+			 */
+			if (ps->ps_flags & POLLSTATE_RESCAN) {
+				hrtime_t rescan = gethrtime() + MSEC2NSEC(1);
+
+				if (deadline < 0 || rescan < deadline)
+					wait = rescan;
+			}
+
+			error = pcache_wait(pcp, gen, wait);
+			if (error < 0 && wait != deadline)
+				continue;
 
 			/*
 			 * If we were awakened by a signal or timeout then
@@ -1765,6 +1830,10 @@ pcachelink_assoc(pollcache_t *child, pollcache_t *parent)
 /*
  * Mark all child links in a pollcache as stale.  Any invalid child links found
  * during iteration are purged.
+ *
+ * If another thread is in the middle of a scan of this pollcache (its VOP_POLL
+ * dropped pc_lock), the links it relies on are no longer valid.  Advancing
+ * pc_wake_gen makes it scan again instead of sleeping.
  */
 static void
 pcachelink_mark_stale(pollcache_t *pcp)
@@ -1772,6 +1841,12 @@ pcachelink_mark_stale(pollcache_t *pcp)
 	pcachelink_t	*pl, **plpn;
 
 	ASSERT(MUTEX_HELD(&pcp->pc_lock));
+
+	if (pcp->pc_children != NULL) {
+		mutex_enter(&pcp->pc_wake_lock);
+		pcp->pc_wake_gen++;
+		mutex_exit(&pcp->pc_wake_lock);
+	}
 
 	plpn = &pcp->pc_children;
 	for (pl = pcp->pc_children; pl != NULL; pl = *plpn) {
