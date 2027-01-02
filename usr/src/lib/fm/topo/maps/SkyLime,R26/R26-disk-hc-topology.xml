@@ -1,0 +1,520 @@
+<?xml version="1.0"?>
+<!DOCTYPE topology SYSTEM "/usr/share/lib/xml/dtd/topology.dtd.1">
+<!--
+
+ This file and its contents are supplied under the terms of the
+ Common Development and Distribution License ("CDDL"), version 1.0.
+ You may only use this file in accordance with the terms of version
+ 1.0 of the CDDL.
+
+ A full copy of the text of the CDDL should have accompanied this
+ source.  A copy of the CDDL is also available via the Internet at
+ http://www.illumos.org/license/CDDL.
+
+ Copyright (c) 2026, SkyLime GmbH
+
+-->
+<topology name='disk' scheme='hc'>
+  <range name='bay' min='0' max='9'>
+    <node instance='0'>
+      <facility name='fail' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='0' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie1' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='locate' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='1' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie1' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='blink' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='power' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='2' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie1' />
+          <propval name='option' type='string' value='power_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <propgroup name='protocol' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='label' type='string' value='Front Slot 0' />
+      </propgroup>
+      <propgroup name='binding' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='driver' type='string' value='nvme' />
+        <propval name='parent-device' type='string' value='/pci@b4,0/pci1022,14a5@3,1' />
+      </propgroup>
+      <dependents grouping='children'>
+        <range name='nvme' min='0' max='0'>
+          <enum-method name='disk' version='1' />
+        </range>
+      </dependents>
+    </node>
+    <node instance='1'>
+      <facility name='fail' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='0' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie2' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='locate' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='1' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie2' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='blink' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='power' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='2' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie2' />
+          <propval name='option' type='string' value='power_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <propgroup name='protocol' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='label' type='string' value='Front Slot 1' />
+      </propgroup>
+      <propgroup name='binding' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='driver' type='string' value='nvme' />
+        <propval name='parent-device' type='string' value='/pci@b4,0/pci1022,14a5@3,2' />
+      </propgroup>
+      <dependents grouping='children'>
+        <range name='nvme' min='0' max='0'>
+          <enum-method name='disk' version='1' />
+        </range>
+      </dependents>
+    </node>
+    <node instance='2'>
+      <facility name='fail' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='0' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie3' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='locate' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='1' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie3' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='blink' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='power' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='2' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie3' />
+          <propval name='option' type='string' value='power_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <propgroup name='protocol' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='label' type='string' value='Front Slot 2' />
+      </propgroup>
+      <propgroup name='binding' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='driver' type='string' value='nvme' />
+        <propval name='parent-device' type='string' value='/pci@b4,0/pci1022,14a5@3,3' />
+      </propgroup>
+      <dependents grouping='children'>
+        <range name='nvme' min='0' max='0'>
+          <enum-method name='disk' version='1' />
+        </range>
+      </dependents>
+    </node>
+    <node instance='3'>
+      <facility name='fail' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='0' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie4' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='locate' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='1' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie4' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='blink' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='power' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='2' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie4' />
+          <propval name='option' type='string' value='power_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <propgroup name='protocol' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='label' type='string' value='Front Slot 3' />
+      </propgroup>
+      <propgroup name='binding' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='driver' type='string' value='nvme' />
+        <propval name='parent-device' type='string' value='/pci@b4,0/pci1022,14a5@3,4' />
+      </propgroup>
+      <dependents grouping='children'>
+        <range name='nvme' min='0' max='0'>
+          <enum-method name='disk' version='1' />
+        </range>
+      </dependents>
+    </node>
+    <node instance='4'>
+      <facility name='fail' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='0' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie5' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='locate' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='1' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie5' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='blink' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='power' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='2' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie5' />
+          <propval name='option' type='string' value='power_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <propgroup name='protocol' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='label' type='string' value='Front Slot 4' />
+      </propgroup>
+      <propgroup name='binding' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='driver' type='string' value='nvme' />
+        <propval name='parent-device' type='string' value='/pci@79,0/pci1022,14a5@3,1' />
+      </propgroup>
+      <dependents grouping='children'>
+        <range name='nvme' min='0' max='0'>
+          <enum-method name='disk' version='1' />
+        </range>
+      </dependents>
+    </node>
+    <node instance='5'>
+      <facility name='fail' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='0' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie6' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='locate' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='1' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie6' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='blink' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='power' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='2' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie6' />
+          <propval name='option' type='string' value='power_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <propgroup name='protocol' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='label' type='string' value='Front Slot 5' />
+      </propgroup>
+      <propgroup name='binding' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='driver' type='string' value='nvme' />
+        <propval name='parent-device' type='string' value='/pci@79,0/pci1022,14a5@3,2' />
+      </propgroup>
+      <dependents grouping='children'>
+        <range name='nvme' min='0' max='0'>
+          <enum-method name='disk' version='1' />
+        </range>
+      </dependents>
+    </node>
+    <node instance='6'>
+      <facility name='fail' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='0' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie7' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='locate' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='1' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie7' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='blink' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='power' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='2' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie7' />
+          <propval name='option' type='string' value='power_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <propgroup name='protocol' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='label' type='string' value='Front Slot 6' />
+      </propgroup>
+      <propgroup name='binding' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='driver' type='string' value='nvme' />
+        <propval name='parent-device' type='string' value='/pci@0,0/pci1022,14a5@3,1' />
+      </propgroup>
+      <dependents grouping='children'>
+        <range name='nvme' min='0' max='0'>
+          <enum-method name='disk' version='1' />
+        </range>
+      </dependents>
+    </node>
+    <node instance='7'>
+      <facility name='fail' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='0' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie8' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='locate' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='1' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie8' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='blink' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='power' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='2' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie8' />
+          <propval name='option' type='string' value='power_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <propgroup name='protocol' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='label' type='string' value='Front Slot 7' />
+      </propgroup>
+      <propgroup name='binding' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='driver' type='string' value='nvme' />
+        <propval name='parent-device' type='string' value='/pci@0,0/pci1022,14a5@3,2' />
+      </propgroup>
+      <dependents grouping='children'>
+        <range name='nvme' min='0' max='0'>
+          <enum-method name='disk' version='1' />
+        </range>
+      </dependents>
+    </node>
+    <node instance='8'>
+      <facility name='fail' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='0' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie9' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='locate' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='1' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie9' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='blink' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='power' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='2' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie9' />
+          <propval name='option' type='string' value='power_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <propgroup name='protocol' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='label' type='string' value='Front Slot 8' />
+      </propgroup>
+      <propgroup name='binding' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='driver' type='string' value='nvme' />
+        <propval name='parent-device' type='string' value='/pci@0,0/pci1022,14a5@3,3' />
+      </propgroup>
+      <dependents grouping='children'>
+        <range name='nvme' min='0' max='0'>
+          <enum-method name='disk' version='1' />
+        </range>
+      </dependents>
+    </node>
+    <node instance='9'>
+      <facility name='fail' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='0' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie10' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='locate' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='1' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie10' />
+          <propval name='option' type='string' value='attn_led' />
+          <propval name='opt_on' type='string' value='blink' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <facility name='power' type='indicator' provider='fac_prov_libhp'>
+        <propgroup name='facility' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='type' type='uint32' value='2' />
+          <propmethod name='libhp_opt_set' version='0' propname='mode' proptype='uint32' mutable='1' />
+        </propgroup>
+        <propgroup name='libhp' version='1' name-stability='Private' data-stability='Private'>
+          <propval name='connector' type='string' value='pcie10' />
+          <propval name='option' type='string' value='power_led' />
+          <propval name='opt_on' type='string' value='on' />
+          <propval name='opt_off' type='string' value='off' />
+        </propgroup>
+      </facility>
+      <propgroup name='protocol' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='label' type='string' value='Front Slot 9' />
+      </propgroup>
+      <propgroup name='binding' version='1' name-stability='Private' data-stability='Private'>
+        <propval name='driver' type='string' value='nvme' />
+        <propval name='parent-device' type='string' value='/pci@0,0/pci1022,14a5@3,4' />
+      </propgroup>
+      <dependents grouping='children'>
+        <range name='nvme' min='0' max='0'>
+          <enum-method name='disk' version='1' />
+        </range>
+      </dependents>
+    </node>
+  </range>
+</topology>

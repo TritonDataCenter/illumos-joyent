@@ -38,6 +38,7 @@ i386_SUBDIRS = i86pc \
 		Joyent,Joyent-Compute-Platform-1101 \
 		Joyent,Joyent-Compute-Platform-330x \
 		Joyent,Joyent-Storage-Platform-7001 \
+		SkyLime,R26 \
 		SMCI,SSG-2028R-ACR24L \
 		SMCI,SYS-2028U-E1CNRT+ \
 		SMCI,SSG-6049P-E1CR36L \
