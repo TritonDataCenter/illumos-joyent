@@ -147,6 +147,7 @@ struct pollstate {
 /* pollstate flags */
 #define	POLLSTATE_STALEMATE	0x1
 #define	POLLSTATE_ULFAIL	0x2
+#define	POLLSTATE_RESCAN	0x4	/* nested scan skipped a busy fd */
 
 /* pollstate_enter results */
 #define	PSE_SUCCESS		0
@@ -258,7 +259,7 @@ struct pollcache {
 	pcachelink_t	*pc_parents;	/* linked list of epoll parents */
 	pcachelink_t	*pc_children;	/* linked list of epoll children */
 	kmutex_t	pc_wake_lock;	/* held to signal or sleep on pc_cv */
-	boolean_t	pc_child_wake;	/* child fired, see pcache_wait() */
+	uint64_t	pc_wake_gen;	/* wakeup count, see pcache_wait() */
 };
 
 /* pc_flag */
@@ -271,7 +272,6 @@ struct pollcache {
  * disregard the other fields, as it is not a pollcache.
  */
 #define	PC_PORTFS	0x08
-#define	PC_RESCAN	0x10	/* nested scan skipped a busy fd */
 
 #if defined(_KERNEL)
 /*
@@ -350,7 +350,7 @@ extern void pcache_grow_map(pollcache_t *, int);
 extern void pcache_update_xref(pollcache_t *, int, ssize_t, int);
 extern void pcache_clean_entry(pollstate_t *, int);
 extern void pcache_wake_parents(pollcache_t *);
-extern int pcache_wait(pollcache_t *, hrtime_t);
+extern int pcache_wait(pollcache_t *, uint64_t, hrtime_t);
 
 /*
  * pcacheset interfaces:

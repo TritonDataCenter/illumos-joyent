@@ -982,6 +982,7 @@ pollnotify(pollcache_t *pcp, int fd)
 	BT_SET(pcp->pc_bitmap, fd);
 	pcp->pc_flag |= PC_POLLWAKE;
 	mutex_enter(&pcp->pc_wake_lock);
+	pcp->pc_wake_gen++;
 	cv_broadcast(&pcp->pc_cv);
 	mutex_exit(&pcp->pc_wake_lock);
 	pcache_wake_parents(pcp);
@@ -2347,7 +2348,12 @@ pcache_wake_parents(pollcache_t *pcp)
 
 	for (pl = pcp->pc_parents; pl != NULL; pl = pln) {
 		mutex_enter(&pl->pcl_lock);
-		if (pl->pcl_state == PCL_VALID) {
+		/*
+		 * A link is stale while a thread is scanning the parent, and
+		 * stays so if that scan ends early.  Other threads may be
+		 * asleep on the parent, so they must be woken all the same.
+		 */
+		if (pl->pcl_state != PCL_INVALID) {
 			pollcache_t *ppcp = pl->pcl_parent_pc;
 
 			/*
@@ -2358,7 +2364,7 @@ pcache_wake_parents(pollcache_t *pcp)
 			 */
 			ASSERT(ppcp != NULL);
 			mutex_enter(&ppcp->pc_wake_lock);
-			ppcp->pc_child_wake = B_TRUE;
+			ppcp->pc_wake_gen++;
 			cv_broadcast(&ppcp->pc_cv);
 			mutex_exit(&ppcp->pc_wake_lock);
 		}
@@ -2369,21 +2375,30 @@ pcache_wake_parents(pollcache_t *pcp)
 
 /*
  * Sleep until the pollcache is woken, either directly or by a child pollcache.
- * Returns immediately if a child has fired since pc_child_wake was last
- * cleared.  The return value is that of cv_timedwait_sig_hrtime().
+ * The caller passes the value that pc_wake_gen had before its scan.  If it has
+ * changed since, something happened that the scan may have missed, and we
+ * return 1 without sleeping.  Otherwise the return value is that of
+ * cv_timedwait_sig_hrtime().
  *
- * Children do not hold our pc_lock when they wake us, so sleep on pc_wake_lock,
- * which everyone signalling pc_cv of a /dev/poll pollcache holds.
+ * This is a count and not a flag because several threads can wait on the same
+ * pollcache, and a VOP_POLL can drop pc_lock in the middle of a scan.  A flag
+ * cleared by one thread would be lost to another one that is still scanning.
+ *
+ * Children do not hold our pc_lock when they wake us, so sleep on
+ * pc_wake_lock, which everyone signalling pc_cv of a /dev/poll pollcache holds.
+ *
+ * pc_lock is held on entry and on return, and dropped while asleep.
+ * pc_wake_lock is not held on entry or return.
  */
 int
-pcache_wait(pollcache_t *pcp, hrtime_t deadline)
+pcache_wait(pollcache_t *pcp, uint64_t gen, hrtime_t deadline)
 {
 	int error;
 
 	ASSERT(MUTEX_HELD(&pcp->pc_lock));
 
 	mutex_enter(&pcp->pc_wake_lock);
-	if (pcp->pc_child_wake) {
+	if (pcp->pc_wake_gen != gen) {
 		mutex_exit(&pcp->pc_wake_lock);
 		return (1);
 	}
@@ -2621,6 +2636,8 @@ pollstate_exit(pollcache_t *pcp)
 	mutex_exit(&pcp->pc_lock);
 	ps->ps_pc_stack[--ps->ps_depth] = NULL;
 	VERIFY(ps->ps_depth >= 0);
+	if (ps->ps_depth == 0)
+		ps->ps_flags &= ~POLLSTATE_RESCAN;
 }
 
 
