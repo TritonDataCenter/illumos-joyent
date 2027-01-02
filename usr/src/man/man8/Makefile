@@ -551,6 +551,7 @@ i386_MANFILES=			\
 		acpixtract.8	\
 		bhyve.8		\
 		bhyvectl.8	\
+		hotpatchadm.8	\
 		nvmeadm.8	\
 		pptadm.8	\
 		rdmsr.8

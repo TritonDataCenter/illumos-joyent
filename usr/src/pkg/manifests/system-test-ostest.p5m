@@ -181,6 +181,8 @@ dir  path=opt/os-tests/tests/ksid
 file path=opt/os-tests/tests/ksid/ksid.32 mode=0555
 file path=opt/os-tests/tests/ksid/ksid.64 mode=0555
 dir  path=opt/os-tests/tests/ktest
+$(i386_ONLY)file path=opt/os-tests/tests/ktest/hotpatch_ktest mode=0555
+$(i386_ONLY)file path=opt/os-tests/tests/ktest/hotpatchadm mode=0555
 file path=opt/os-tests/tests/ktest/ktest_ktest mode=0555
 file path=opt/os-tests/tests/ktest/stream_ktest mode=0555
 dir  path=opt/os-tests/tests/libsocket

@@ -17,6 +17,9 @@ SCRIPTS = \
 	stream_ktest \
 	ktest_ktest
 
+SCRIPTS_i386 = hotpatch_ktest hotpatchadm
+SCRIPTS += $(SCRIPTS_$(MACH))
+
 ROOTOPTDIR = $(ROOT)/opt/os-tests/tests
 ROOTOPTKTEST = $(ROOTOPTDIR)/ktest
 ROOTOPTPROGS = $(SCRIPTS:%=$(ROOTOPTKTEST)/%)

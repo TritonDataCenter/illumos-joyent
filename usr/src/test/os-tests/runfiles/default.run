@@ -285,6 +285,14 @@ tests = ['mac_parsing', 'mac_ktest']
 user = root
 tests = ['stream_ktest', 'ktest_ktest']
 
+[/opt/os-tests/tests/ktest/hotpatch_ktest]
+user = root
+arch = i86pc
+
+[/opt/os-tests/tests/ktest/hotpatchadm]
+user = root
+arch = i86pc
+
 [/opt/os-tests/tests/comm_page]
 user = root
 pre = comm_page_pre

@@ -1,0 +1,37 @@
+#
+# This file and its contents are supplied under the terms of the
+# Common Development and Distribution License ("CDDL"), version 1.0.
+# You may only use this file in accordance with the terms of version
+# 1.0 of the CDDL.
+#
+# A full copy of the text of the CDDL should have accompanied this
+# source.  A copy of the CDDL is also available via the Internet at
+# http://www.illumos.org/license/CDDL.
+#
+
+#
+# Copyright 2026 Edgecast Cloud LLC.
+#
+
+<include global_zone_only_component>
+set name=pkg.fmri value=pkg:/driver/hotpatch@$(PKGVERS)
+set name=pkg.summary value="Kernel hot patching"
+set name=pkg.description value="Kernel hot patching driver and utility"
+set name=info.classification value=org.opensolaris.category.2008:System/Core
+set name=variant.arch value=i386
+dir  path=platform group=sys
+dir  path=platform/i86pc group=sys
+dir  path=platform/i86pc/kernel group=sys
+dir  path=platform/i86pc/kernel/drv group=sys
+dir  path=platform/i86pc/kernel/drv/$(ARCH64) group=sys
+file path=platform/i86pc/kernel/drv/$(ARCH64)/hotpatch group=sys
+file path=platform/i86pc/kernel/drv/hotpatch.conf group=sys
+dir  path=usr group=sys
+dir  path=usr/sbin
+file path=usr/sbin/hotpatchadm mode=0555
+dir  path=usr/share/man/man4d
+file path=usr/share/man/man4d/hotpatch.4d
+dir  path=usr/share/man/man8
+file path=usr/share/man/man8/hotpatchadm.8
+driver name=hotpatch perms="* 0600 root sys"
+license lic_CDDL license=lic_CDDL

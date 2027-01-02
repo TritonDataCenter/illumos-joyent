@@ -207,6 +207,7 @@ ramdisk:ctl 0644 root sys
 sd:* 0640 root sys
 smbios:smbios 0444 root sys
 ucode:* 0644 root sys
+hotpatch:* 0600 root sys
 iser:* 0600 root sys
 ath:* 0666 root sys
 clone:ath 0666 root sys

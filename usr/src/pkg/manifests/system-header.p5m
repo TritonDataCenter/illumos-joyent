@@ -975,6 +975,7 @@ file path=usr/include/sys/hdio.h
 file path=usr/include/sys/hook.h
 file path=usr/include/sys/hook_event.h
 file path=usr/include/sys/hook_impl.h
+file path=usr/include/sys/hotpatch.h
 dir  path=usr/include/sys/hotplug
 file path=usr/include/sys/hotplug/hpcsvc.h
 file path=usr/include/sys/hotplug/hpctrl.h

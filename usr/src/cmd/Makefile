@@ -500,6 +500,7 @@ i386_SUBDIRS=		\
 	diskscan	\
 	efibootmgr	\
 	ficl		\
+	hotpatchadm	\
 	nvmeadm		\
 	pptadm		\
 	rdmsr		\

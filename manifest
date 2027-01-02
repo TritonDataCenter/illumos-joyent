@@ -86,6 +86,7 @@ d dev/fd 0555 root root
 s dev/fm=../devices/pseudo/fm@0:fm
 s dev/fssnapctl=../devices/pseudo/fssnap@0:ctl
 s dev/full=../devices/pseudo/mm@0:full
+s dev/hotpatch=../devices/pseudo/hotpatch@0:hotpatch
 s dev/icmp6=../devices/pseudo/icmp6@0:icmp6
 s dev/icmp=../devices/pseudo/icmp@0:icmp
 s dev/igb=../devices/pseudo/clone@0:igb
@@ -1971,6 +1972,7 @@ f platform/i86pc/kernel/drv/amd64/cpudrv 0755 root sys
 f platform/i86pc/kernel/drv/amd64/dr 0755 root sys
 f platform/i86pc/kernel/drv/amd64/efi 0755 root sys
 f platform/i86pc/kernel/drv/amd64/fipe 0755 root sys
+f platform/i86pc/kernel/drv/amd64/hotpatch 0755 root sys
 f platform/i86pc/kernel/drv/amd64/ioat 0755 root sys
 f platform/i86pc/kernel/drv/amd64/isa 0755 root sys
 f platform/i86pc/kernel/drv/amd64/npe 0755 root sys
@@ -1984,6 +1986,7 @@ f platform/i86pc/kernel/drv/cpc.conf 0644 root sys
 f platform/i86pc/kernel/drv/dr.conf 0644 root sys
 f platform/i86pc/kernel/drv/efi.conf 0644 root sys
 f platform/i86pc/kernel/drv/fipe.conf 0644 root sys
+f platform/i86pc/kernel/drv/hotpatch.conf 0644 root sys
 f platform/i86pc/kernel/drv/ioat.conf 0644 root sys
 f platform/i86pc/kernel/drv/pci-ide.conf 0644 root sys
 f platform/i86pc/kernel/drv/pit_beep.conf 0644 root sys
@@ -4470,6 +4473,7 @@ f usr/include/sys/hdio.h 0644 root bin
 f usr/include/sys/hook.h 0644 root bin
 f usr/include/sys/hook_event.h 0644 root bin
 f usr/include/sys/hook_impl.h 0644 root bin
+f usr/include/sys/hotpatch.h 0644 root bin
 d usr/include/sys/hotplug 0755 root bin
 f usr/include/sys/hotplug/hpcsvc.h 0644 root bin
 f usr/include/sys/hotplug/hpctrl.h 0644 root bin
@@ -11161,6 +11165,7 @@ f usr/sbin/grub 0555 root bin
 f usr/sbin/gsscred 0555 root sys
 f usr/sbin/halt 0755 root bin
 s usr/sbin/hostconfig=../../sbin/hostconfig
+f usr/sbin/hotpatchadm 0555 root bin
 f usr/sbin/hotplug 0555 root bin
 f usr/sbin/i2cadm 0555 root bin
 d usr/sbin/i86 0755 root bin
@@ -19290,6 +19295,7 @@ f usr/share/man/man4d/full.4d 0444 root bin
 f usr/share/man/man4d/gld.4d 0444 root bin
 f usr/share/man/man4d/hci1394.4d 0444 root bin
 f usr/share/man/man4d/hid.4d 0444 root bin
+f usr/share/man/man4d/hotpatch.4d 0444 root bin
 f usr/share/man/man4d/hubd.4d 0444 root bin
 f usr/share/man/man4d/hxge.4d 0444 root bin
 f usr/share/man/man4d/i40e.4d 0444 root bin
@@ -20011,6 +20017,7 @@ f usr/share/man/man8/gsscred.8 0444 root bin
 f usr/share/man/man8/gssd.8 0444 root bin
 f usr/share/man/man8/halt.8 0444 root bin
 f usr/share/man/man8/hostconfig.8 0444 root bin
+f usr/share/man/man8/hotpatchadm.8 0444 root bin
 f usr/share/man/man8/hotplug.8 0444 root bin
 f usr/share/man/man8/i2cadm.8 0444 root bin
 f usr/share/man/man8/id.8 0444 root bin

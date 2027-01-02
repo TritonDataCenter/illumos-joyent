@@ -245,6 +245,7 @@ DRV_KMODS	+= efi
 DRV_KMODS	+= fipe
 DRV_KMODS	+= vmm
 DRV_KMODS	+= i86pc_ktest
+DRV_KMODS	+= hotpatch
 
 DRV_KMODS	+= cpudrv
 
@@ -302,6 +303,7 @@ MISC_KMODS	+= gfx_private pcie pci_prd
 MISC_KMODS	+= acpidev
 MISC_KMODS	+= drmach_acpi
 MISC_KMODS	+= hvm_bootstrap
+MISC_KMODS	+= hotpatch_ktest hotpatch_ktest_tgt hotpatch_sample
 
 #
 #	'Dacf' modules (/kernel/dacf)
